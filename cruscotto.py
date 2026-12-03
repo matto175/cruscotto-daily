@@ -792,7 +792,9 @@ attese();setInterval(attese,60000);
 // --- filtri: solo in attesa e cerca (restano attivi dopo l'aggiornamento automatico) ---
 const fa=document.getElementById("fa"),ce=document.getElementById("cerca");
 function filtra(){{const on=fa.classList.contains("on"),q=ce.value.trim().toLowerCase();
-document.querySelectorAll(".t").forEach(t=>t.classList.toggle("hide",(on&&!t.classList.contains("attesa"))||(q&&!t.dataset.tt.includes(q))));
+const inCorso=new Set([...document.querySelectorAll("#working .t")].map(t=>t.dataset.k));
+// con "solo chi aspetta me" ogni sessione compare una volta: le copie nelle aree di quelle già in In corso si nascondono
+document.querySelectorAll(".t").forEach(t=>t.classList.toggle("hide",(on&&!t.classList.contains("attesa"))||(on&&!t.closest("#working")&&inCorso.has(t.dataset.k))||(q&&!t.dataset.tt.includes(q))));
 document.querySelectorAll(".fam").forEach(f=>f.classList.toggle("hide",!f.querySelector(".t:not(.hide)")));
 document.querySelectorAll(".comm,section").forEach(s=>s.classList.toggle("hide",(on||q)&&!s.querySelector(".t:not(.hide)")));
 localStorage.setItem("soloq",on?"1":"0");sessionStorage.setItem("cerca",ce.value);}}

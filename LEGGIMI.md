@@ -29,7 +29,8 @@ presente con gli Strumenti da riga di comando: `xcode-select --install`). Con il
 - "finestre Claude 2 · 3 · 4 · 6 · tutte", con la disposizione scelta in opzioni (automatica, principale grande, colonne, griglia).
 - Trascina aree, commesse e tessere: l'ordine resta. "+ area" crea un'area tua, "✕ elimina area" la toglie.
 - ◔ sotto una tessera: token consumati nel periodo; un clic apre la radiografia (vedi MANUALETTO.md).
-- In fondo alla pagina, "Saggi": se Codex e Antigravity stanno lavorando adesso, su cosa e da quanto, le attività di oggi
+- La pagina controlla i dati ogni 2 minuti e si ricarica solo se qualcosa è cambiato; scorrimento e tessere aperte restano dove erano.
+- In testata una riga dice se i saggi lavorano (clic: pannello in fondo). In fondo alla pagina, "Saggi": se Codex e Antigravity stanno lavorando adesso, su cosa e da quanto, le attività di oggi
   e una barra del consumo di oggi (token per Codex, passi per Antigravity) rispetto al giorno più pesante delle ultime due
   settimane. Solo dati locali, solo da questo Mac; la quota residua dei fornitori non è leggibile. Le cartelle `SAGGI/`
   dei giri si imparano da sole; altre si aggiungono in `saggi.txt`, una per riga. Per ogni lancio in corso si vede il livello

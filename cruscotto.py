@@ -511,6 +511,8 @@ SAGGI_JS = r"""
 const box=document.createElement("section");box.id="saggi";
 box.innerHTML='<h2 style="font-size:14px;margin:18px 0 6px">Saggi <span class="nota" id="saggi-ora"></span></h2><table id="saggi-t" style="border-collapse:collapse;font-size:13px;width:100%;max-width:980px"></table>';
 document.body.appendChild(box);
+const hd=document.createElement("span");hd.id="saggi-h";hd.style.cssText="cursor:pointer;font-size:12px;opacity:.85";hd.title="pannello Saggi in fondo alla pagina";hd.onclick=()=>box.scrollIntoView({behavior:"smooth"});
+const hdr=document.querySelector("header");if(hdr)hdr.appendChild(hd);
 const dur=s=>s<60?s+" s":s<3600?Math.round(s/60)+" min":Math.floor(s/3600)+" h "+String(Math.round(s%3600/60)).padStart(2,"0")+" min";
 const num=n=>n>=1e6?(n/1e6).toFixed(1).replace(".",",")+" M":n>=1e3?Math.round(n/1e3)+" k":String(n);
 const ora=t=>t?new Date(t*1000).toLocaleTimeString("it-IT",{hour:"2-digit",minute:"2-digit"}):"n.d.";
@@ -526,6 +528,7 @@ function carica(){fetch("/saggi").then(r=>r.json()).then(d=>{
   const barra='<span title="rispetto al giorno più pesante degli ultimi 14" style="display:inline-block;width:120px;height:8px;border:1px solid rgba(128,128,128,.6);vertical-align:middle;margin-right:6px"><span style="display:block;height:100%;width:'+pc+'%;background:currentColor;opacity:.55"></span></span>';
   h+='<tr><td '+td+'>'+esc(r.nome)+' <span class="nota">'+esc(r.modello)+'</span></td><td '+td+'>'+stato+'</td><td '+td+' align="right" title="fasi dei giri saggi chiuse oggi + altre sessioni di oggi">'+r.fatte+(r.altre?' <span class="nota">+ '+r.altre+' altre</span>':'')+'</td><td '+td+'>'+barra+num(r.consumo)+' '+esc(r.unita)+'</td><td '+td+'>'+ora(r.ultimo)+'</td></tr>';});
  t.innerHTML=h;
+ hd.innerHTML="Saggi: "+d.saggi.map(r=>esc(r.nome)+" "+(r.adesso?"<b>al lavoro</b> "+dur(r.adesso.da)+(r.adesso.n>1?" (x"+r.adesso.n+")":""):"fermo")).join(" · ");
  t.querySelectorAll("button.ferma").forEach(x=>x.onclick=()=>{if(!confirm("Fermare il lancio di "+x.dataset.nome+" (processo "+x.dataset.pid+")? La fase del giro dei saggi andrà rifatta."))return;
   fetch("/saggi/ferma?pid="+x.dataset.pid,{headers:{"X-Cruscotto":"1"}}).then(r=>r.text()).then(m=>{alert(m);carica();});});}).catch(()=>{});}
 carica();setInterval(carica,30000);})();
@@ -858,6 +861,8 @@ const r=dove.getBoundingClientRect();const dopo=cls===".t"?(e.clientX>r.left+r.w
 dove.parentNode.insertBefore(trasc,dopo?dove.nextSibling:dove);}});
 document.addEventListener("drop",e=>{{if(trasc){{e.preventDefault();rilasciato=true;}}}});
 document.getElementById("agg").onclick=()=>location.reload();
+addEventListener("beforeunload",()=>{{try{{sessionStorage.setItem("stato",JSON.stringify({{y:scrollY,aperte:[...document.querySelectorAll("details.t[open]")].map(d=>d.dataset.k)}}));}}catch(e){{}}}});
+{{try{{const st=JSON.parse(sessionStorage.getItem("stato")||"null");sessionStorage.removeItem("stato");if(st){{(st.aperte||[]).forEach(k=>document.querySelectorAll('details.t[data-k="'+CSS.escape(k)+'"]').forEach(d=>d.open=true));requestAnimationFrame(()=>scrollTo(0,st.y||0));}}}}catch(e){{}}}}
 const opz=document.getElementById("opzioni");opz.classList.add("hide");
 const lgd=document.getElementById("legenda");lgd.classList.add("hide");document.getElementById("leg").onclick=()=>{{lgd.classList.toggle("hide");}};
 const PRED={{"--cv":"#39ff14","--cg":"#ffd60a","--cp":"#b44dff","--ca":"#2fb8ff"}},PBL={{v:0,g:0,a:0,p:0}};
@@ -914,7 +919,11 @@ l.querySelectorAll("a[data-f]").forEach(a=>a.onclick=e=>{{e.preventDefault();act
 document.getElementById("copia-ora").onclick=e=>{{e.preventDefault();act("/copie/ora").then(()=>{{cp.classList.add("chiuso");cp.querySelector("h2").click();}});}};}});}});}}
 // aggiornamento automatico ogni minuto (filtri, tessere aperte e gruppi chiusi restano)
 let ultCerca=0;ce.addEventListener("input",()=>ultCerca=Date.now());
-if(LIVE)setInterval(()=>{{if(!trasc&&!modifica&&(document.activeElement!==ce||!ce.value||Date.now()-ultCerca>120000))location.reload();}},300000);
+// ricarica solo se i dati delle sessioni sono cambiati (confronto della parte con le tessere, senza orari della testata)
+const impronta=t=>{{const i=t.indexOf("<section"),j=t.indexOf('id="avviso"');return i<0||j<0?t:t.slice(i,j);}};
+let IMPR=null;if(LIVE)fetch(location.href).then(r=>r.text()).then(t=>IMPR=impronta(t)).catch(()=>{{}});
+if(LIVE)setInterval(()=>{{if(trasc||modifica||(document.activeElement===ce&&ce.value&&Date.now()-ultCerca<120000))return;
+ fetch(location.href).then(r=>r.text()).then(t=>{{const n=impronta(t);if(IMPR!==null&&n!==IMPR)location.reload();else IMPR=n;}}).catch(()=>{{}});}},120000);
 const ORE_P={min(float(ore), 720)};{RX_JS}{SAGGI_JS if live and (pers or {}).get('_locale') else ''}</script></body></html>'''
 
 

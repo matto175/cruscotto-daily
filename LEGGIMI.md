@@ -19,6 +19,8 @@ presente con gli Strumenti da riga di comando: `xcode-select --install`). Con il
 - "📌 sempre sopra": il cruscotto resta sopra le altre finestre. Un clic sull'icona nel Dock lo riporta davanti.
 - "↻ aggiorna" (blu) ricarica subito; opzioni, legenda, consumi e copie stanno nel "☰ menu" e diventano celesti quando sono aperti.
 - In testa "In corso": prima chi aspetta te (da più tempo in alto), poi le fissate e le attive nelle ultime 12 ore; restano anche nel loro gruppo.
+- Le tessere chiuse mostrano un solo segnale (da approvare, attende risposta, da guardare) e ⏳; token e dettagli quando le apri.
+  "In corso" resta a tessere, le aree sotto sono un elenco compatto, una riga per sessione.
 - Il numero "aspettano te" in alto è un filtro: un clic mostra solo chi aspetta, un altro clic torna a tutto.
 - Opzioni e legenda si aprono dal menu e si richiudono con Esc o con un clic fuori. Il lampeggio è spento di default (si accende in opzioni).
 - Filtri "⏳ solo chi aspetta me" e "☑ solo le mie spuntate"; "ordina": recenti, vecchie, alfabetico, a mano, in attesa prima.

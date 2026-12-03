@@ -1,0 +1,699 @@
+#!/usr/bin/env python3
+"""Server locale del Cruscotto Daily (servizio launchd com.dai.cruscotto), rev0003. Zero token: legge solo i metadati dell'app.
+
+- GET  /              pagina del cruscotto, rigenerata a ogni richiesta (?ore=, predefinita 48)
+- GET  /finestre      titoli delle finestre Claude aperte (sola lettura)
+- GET  /sopra         legge lo stato "sempre sopra"
+- GET  /disponi?n=    /apri?id=&t=    /sopra?on=      AZIONI: richiedono l'intestazione X-Cruscotto
+- POST /ordine /fatto /fissa /personalizza            AZIONI: JSON, richiedono l'intestazione X-Cruscotto
+Telefono e altre reti di reti.txt: consultazione più /fatto e /fissa; le altre azioni solo da questo Mac.
+Sicurezza: reti ammesse (127.x e reti.txt), Host ammesso (contro il DNS rebinding), intestazione X-Cruscotto
+sulle azioni (una pagina web di un altro sito non può aggiungerla senza un permesso CORS, che qui non si dà).
+"""
+import glob, ipaddress, json, math, os, re, subprocess, sys, threading, time, traceback, uuid
+
+
+def termine_ok(v, ora):
+    """Scadenza in ms: numero finito tra adesso e 30 giorni, altrimenti 2 ore."""
+    try:
+        t = float(v)
+    except (TypeError, ValueError):
+        t = float('nan')
+    if not math.isfinite(t) or not (ora - 86400000 <= t <= ora + 30 * 86400000):
+        return ora + 2 * 3600 * 1000
+    return int(t)
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse, parse_qs
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # cruscotto.py sta accanto
+import cruscotto  # noqa: E402
+import consumi_cr  # noqa: E402
+import radiografia  # noqa: E402
+
+QUI = os.path.dirname(os.path.abspath(__file__))
+ORDINE = os.path.join(QUI, "ordine.json")
+FATTI = os.path.join(QUI, "fatti.json")
+FISSATE = os.path.join(QUI, "fissate.json")
+PERS = os.path.join(QUI, "personalizza.json")
+ATTESE = os.path.join(QUI, "attese.json")
+PROPOSTE = os.path.join(QUI, "proposte.json")  # proposte DA APPROVARE in sospeso (verde acceso)
+SOPRA = os.path.join(QUI, "sopra.txt")
+REGISTRO = os.path.join(QUI, "server.err.log")
+PORTA = int(os.environ.get("CRUSCOTTO_PORTA", "8765"))
+ID_OK = re.compile(r"^local_[0-9a-fA-F-]{8,64}$")
+MAX_CORPO = 1_000_000
+BLOCCO = threading.Lock()
+AVVIO = int(time.time())
+
+
+def righe_conf(nome):
+    p = os.path.join(QUI, nome)
+    try:
+        with open(p) as f:
+            return [l.strip() for l in f if l.strip() and not l.lstrip().startswith("#")]
+    except OSError:
+        return []
+
+
+def log(msg):
+    try:
+        with open(REGISTRO, "a") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg.rstrip() + "\n")
+    except OSError:
+        pass
+
+
+# --- reti ammesse: 127.0.0.0/8 sempre; in reti.txt un prefisso ("10.0.") o una rete CIDR ("10.0.0.0/16") per riga ---
+def reti():
+    out = [ipaddress.ip_network("127.0.0.0/8"), ipaddress.ip_network("::1/128")]
+    for l in righe_conf("reti.txt"):
+        try:
+            if "/" in l:
+                out.append(ipaddress.ip_network(l, strict=False))
+            else:
+                ottetti = [x for x in l.rstrip(".").split(".") if x != ""]
+                if not 1 <= len(ottetti) <= 4 or not all(x.isdigit() and int(x) < 256 for x in ottetti):
+                    raise ValueError(l)
+                out.append(ipaddress.ip_network(".".join(ottetti + ["0"] * (4 - len(ottetti))) + "/" + str(8 * len(ottetti))))
+        except ValueError:
+            log(f"reti.txt: riga ignorata {l!r}")
+    return out
+
+
+# poteri dei dispositivi remoti (telefono via VPN): consultazione + fatto e fissa
+REMOTO_AMMESSE = ("/fatto", "/fissa")  # dal telefono: come scritto nel manuale, solo fatto e fissa
+
+
+def locale(ip):
+    try:
+        a = ipaddress.ip_address(ip)
+        a = getattr(a, "ipv4_mapped", None) or a
+        return a.is_loopback
+    except ValueError:
+        return False
+
+
+def ip_ammesso(ip):
+    try:
+        a = ipaddress.ip_address(ip)
+        if getattr(a, "ipv4_mapped", None):
+            a = a.ipv4_mapped
+    except ValueError:
+        return False
+    return any(a in n for n in reti())  # reti.txt riletto a ogni richiesta: cambia senza riavvio
+
+
+# --- copia di sicurezza della configurazione (cartella in backup.txt), in un thread: un NAS appeso non blocca la pagina ---
+BLOCCO_BACKUP = threading.Lock()  # una copia alla volta: due salvataggi ravvicinati non si mescolano
+
+
+def copia_backup():
+    dest = (righe_conf("backup.txt") or [""])[0]
+    if not dest:
+        return
+    def lavoro():
+      with BLOCCO_BACKUP:
+          radice = "/".join(dest.rstrip("/").split("/")[:3])
+          if dest.startswith("/Volumes/") and not os.path.ismount(radice):
+              log(f"backup saltato: {radice} non montato")
+              return
+          try:
+              os.makedirs(dest, exist_ok=True)
+              for f in (ORDINE, FATTI, FISSATE, PERS, ATTESE, PROPOSTE):
+                  if not os.path.exists(f):
+                      continue
+                  # copia semplice (lettura e scrittura) invece di shutil.copy2: sotto launchd la copia di sistema
+                  # di macOS verso il NAS falliva con "Bad file descriptor"; si scrive in un file temporaneo e si rinomina
+                  try:
+                      with open(f, "rb") as s:
+                          dati = s.read()
+                      tmp = os.path.join(dest, "." + os.path.basename(f) + f".{os.getpid()}.tmp")
+                      with open(tmp, "wb") as d:
+                          d.write(dati)
+                      os.replace(tmp, os.path.join(dest, os.path.basename(f)))
+                  except Exception as e:
+                      log(f"backup non riuscito per {os.path.basename(f)}: {e}")
+          except Exception as e:
+              log(f"backup non riuscito: {e}")
+    threading.Thread(target=lavoro, daemon=True).start()
+
+
+def leggi(path, vuoto, tipo):
+    try:
+        with open(path) as f:
+            d = json.load(f)
+        return d if isinstance(d, tipo) else vuoto
+    except Exception:
+        return vuoto
+
+
+def scrivi(path, dati):
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    with open(tmp, "w") as f:
+        json.dump(dati, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+
+
+def lista_str(x, n=2000):
+    return [str(v)[:300] for v in x[:n]] if isinstance(x, list) else []
+
+
+def unisci(nuova, vecchia):
+    """Ordine nuovo, poi gli elementi del vecchio ordine non presenti (quelli non visibili ora: filtri, periodo)."""
+    return nuova + [v for v in vecchia if v not in nuova]
+
+
+def pulisci_ordine(d, vecchio):
+    if not isinstance(d, dict):
+        raise ValueError("ordine")
+    out = {"aree": unisci(lista_str(d.get("aree")), lista_str(vecchio.get("aree"))), "comm": {}, "tess": {}}
+    for chiave in ("comm", "tess"):
+        n, v = d.get(chiave) or {}, vecchio.get(chiave) or {}
+        if not isinstance(n, dict) or not isinstance(v, dict):
+            raise ValueError("ordine")
+        for k in set(n) | set(v):
+            out[chiave][str(k)[:300]] = unisci(lista_str(n.get(k)), lista_str(v.get(k)))
+    return out
+
+
+def proposte_aggiorna(lista, d):
+    """op apri: nuova proposta in sospeso; op chiudi: tolta dal cruscotto con l'esito (approvata, respinta, ritirata)."""
+    lista = [v for v in lista if isinstance(v, dict)]
+    ora = int(time.time() * 1000)
+    if d.get("op") == "apri":
+        titolo = str(d.get("titolo") or "").strip()[:200]
+        if not titolo:
+            raise ValueError("titolo")
+        voce = {"id": "p" + uuid.uuid4().hex[:12], "titolo": titolo, "testo": str(d.get("testo") or "")[:1000],
+                "fonte": str(d.get("fonte") or "")[:500], "da": str(d.get("da") or "")[:100], "aperta_ms": ora, "stato": "in sospeso"}
+        lista.append(voce)
+        return lista, voce
+    if d.get("op") == "chiudi":
+        voce = next((v for v in lista if v.get("id") == d.get("id")), None)
+        if not voce:
+            raise ValueError("id")
+        voce["stato"] = str(d.get("esito") or "chiusa")[:40]
+        voce["chiusa_ms"] = ora
+        return lista, voce
+    raise ValueError("op")
+
+
+def attese_aggiorna(lista, d):
+    """Registro delle attese della Task Daily (scrive solo il server). op=apri | chiudi | rinvia."""
+    op = d.get("op")
+    ora = int(time.time() * 1000)
+    if op == "apri":
+        sid = str(d.get("sessione") or "")
+        if not ID_OK.match(sid):
+            raise ValueError("sessione")
+        cosa = str(d.get("cosa") or "").strip()[:500]
+        if not cosa:
+            raise ValueError("cosa")
+        termine = termine_ok(d.get("termine_ms"), ora)
+        voce = {"id": "a" + uuid.uuid4().hex[:12], "sessione": sid, "titolo": str(d.get("titolo") or "")[:200], "cosa": cosa,
+                "inviato_ms": ora, "termine_ms": termine, "stato": "aperta", "da": str(d.get("da") or "")[:100],
+                "esito": "", "chiusa_ms": None}
+        lista.append(voce)
+        return lista, voce
+    voce = next((v for v in lista if v.get("id") == d.get("id")), None)
+    if not voce:
+        raise ValueError("id")
+    if op == "chiudi":
+        voce.update(stato="chiusa", esito=str(d.get("esito") or "")[:500], chiusa_ms=ora)
+    elif op == "rinvia":
+        voce["termine_ms"] = termine_ok(d.get("termine_ms"), int(time.time() * 1000))
+    else:
+        raise ValueError("op")
+    return lista, voce
+
+
+def pers_aggiorna(p, d):
+    tipo, val = d.get("tipo"), str(d.get("valore") or "").strip()[:500]
+    for k in ("nomi", "note", "sposta"):
+        p.setdefault(k, {})
+    p.setdefault("aree", [])
+    if tipo == "nome":
+        ch = str(d.get("chiave") or "")[:300]
+        if not ch.startswith(("a:", "c:")):
+            raise ValueError("chiave")
+        if val:
+            p["nomi"][ch] = val
+        else:
+            p["nomi"].pop(ch, None)
+        if ch.startswith("a:m_"):  # area creata a mano: si aggiorna anche il suo nome di base
+            for a in p["aree"]:
+                if a.get("k") == ch[2:]:
+                    a["nome"] = val or a["nome"]
+    elif tipo == "nota":
+        ch = str(d.get("chiave") or "")[:300]
+        if not (ch.startswith("c:") or ID_OK.match(ch)):
+            raise ValueError("chiave")
+        if val:
+            p["note"][ch] = val
+        else:
+            p["note"].pop(ch, None)
+    elif tipo == "criterio":  # come raggruppare: gruppi di Code o cartelle
+        if val not in ("code", "cartelle", "scelta"):
+            raise ValueError("criterio")
+        p["criterio"] = val
+    elif tipo == "scelte":  # sessioni scelte dall'utente per la vista "scelta mia"
+        v = d.get("valore")
+        if not isinstance(v, list) or len(v) > 2000 or not all(isinstance(x, str) and ID_OK.match(x) for x in v):
+            raise ValueError("scelte")
+        p["scelte"] = list(dict.fromkeys(v))
+    elif tipo == "visto":  # l'utente ha aperto la tessera o la sessione: il risultato fino a quel turno è visto
+        sid = str(d.get("id") or "")
+        if not ID_OK.match(sid):
+            raise ValueError("id")
+        u = d.get("u")
+        if not isinstance(u, (int, float)) or u < 0:
+            raise ValueError("u")
+        v = p.setdefault("visti", {})
+        v[sid] = max(float(v.get(sid, 0)), float(u))
+        if len(v) > 3000:  # tiene i più recenti
+            p["visti"] = dict(sorted(v.items(), key=lambda kv: -kv[1])[:2000])
+    elif tipo == "visti_da":  # prima attivazione: si guarda indietro di 72 ore, non oltre
+        p.setdefault("visti_da", time.time() * 1000 - 72 * 3600 * 1000)
+    elif tipo == "evidenzia":
+        sid = str(d.get("id") or "")
+        if not ID_OK.match(sid):
+            raise ValueError("id")
+        ev = [x for x in p.get("evidenziate", []) if x != sid]
+        if d.get("on"):
+            ev.append(sid)
+        p["evidenziate"] = ev
+    elif tipo == "segnala":  # segnalazione di una sessione di Claude (azzurro), distinta dall'evidenziazione dell'utente
+        sid = str(d.get("id") or "")
+        if not ID_OK.match(sid):
+            raise ValueError("id")
+        sg = {k: v for k, v in (p.get("segnalate") or {}).items() if k != sid and isinstance(v, dict)}
+        if d.get("on"):
+            sg[sid] = {"motivo": str(d.get("motivo") or "")[:200], "da": str(d.get("da") or "Claude")[:80],
+                       "ms": int(time.time() * 1000)}
+        p["segnalate"] = sg
+    elif tipo == "area":
+        if not val:
+            raise ValueError("nome vuoto")
+        k = "m_" + re.sub(r"[^a-z0-9]+", "_", val.lower()).strip("_")[:40] + "_" + str(int(time.time()))[-5:]
+        p["aree"].append({"k": k, "nome": val})
+    elif tipo == "togli_area":  # solo le aree create a mano; le sessioni spostate lì tornano al loro gruppo
+        k = str(d.get("k") or "")
+        if not k.startswith("m_"):
+            raise ValueError("area")
+        p["aree"] = [x for x in p["aree"] if x.get("k") != k]
+        p["sposta"] = {i: v for i, v in (p.get("sposta") or {}).items() if (v.get("area") if isinstance(v, dict) else v) != k}
+    elif tipo == "sposta":
+        ident, area = str(d.get("id") or "")[:300], str(d.get("area") or "")[:80]
+        if not re.match(r"^[a-z0-9_]+$", area):
+            raise ValueError("area")
+        if ident.startswith("c:"):
+            p["sposta"][ident] = area
+        elif ID_OK.match(ident):
+            p["sposta"][ident] = {"area": area, "comm": str(d.get("comm") or "")[:300]}
+        else:
+            raise ValueError("id")
+    else:
+        raise ValueError("tipo")
+    return p
+
+
+# --- copia snella giornaliera sul NAS: pochi KB, fatta dal servizio stesso (niente launchd separato, nessuna cancellazione) ---
+def cartella_copie():
+    """Cartella delle copie snelle giornaliere e settimanali, da copie.txt (prima riga non commentata). Vuota = spente."""
+    return (righe_conf("copie.txt") or [""])[0].rstrip("/")
+
+
+def sigla():
+    """Utente e Mac nel nome delle copie: più persone o più Mac sulla stessa cartella non si sovrascrivono."""
+    u = re.sub(r"[^\w-]", "", os.environ.get("USER", "") or "utente")
+    m = re.sub(r"[^\w-]", "", os.uname().nodename.split(".")[0]) or "mac"
+    return f"{u}-{m}"
+
+
+COPIE = ""  # letta a ogni ciclo da cartella_copie()
+
+
+def copia_snella(forza=False):
+    global COPIE
+    COPIE = cartella_copie()
+    if not COPIE:
+        return None
+    radice = "/".join(COPIE.split("/")[:3])
+    if COPIE.startswith("/Volumes/") and not os.path.ismount(radice):
+        return None
+    oggi = time.strftime("%Y%m%d")
+    dest = os.path.join(COPIE, "giornaliere", f"cruscotto_{oggi}_{sigla()}.json")
+    if os.path.exists(dest) and not forza:
+        return dest
+    righe = cruscotto.carica(24 * 366 * 5, leggi(FISSATE, [], list), leggi(PERS, {}, dict))  # tutte le schede, anche vecchie
+    campi = ("id", "titolo", "cwd", "gruppo", "area", "comm", "attesa", "azione", "stato", "ult", "turni", "archiviata")
+    dati = {"generato": time.strftime("%d/%m/%Y %H:%M"), "macchina": os.uname().nodename,
+            "sessioni": [{k: r.get(k) for k in campi} for r in righe],
+            "configurazione": {os.path.basename(f): leggi(f, None, (dict, list)) for f in (ORDINE, FATTI, FISSATE, PERS, ATTESE)}}
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    scrivi(dest, dati)
+    if time.strftime("%u") == "1":  # il lunedì anche la copia settimanale
+        sett = os.path.join(COPIE, "settimanali", f"cruscotto_{time.strftime('%G')}-S{time.strftime('%V')}_{sigla()}.json")
+        os.makedirs(os.path.dirname(sett), exist_ok=True)
+        scrivi(sett, dati)
+    return dest
+
+
+def ciclo_copie():
+    while True:
+        try:
+            copia_snella()
+        except Exception:
+            log("copia snella: " + traceback.format_exc())
+        time.sleep(3600)
+
+
+def elenco_copie():
+    global COPIE
+    COPIE = cartella_copie()
+    out = []
+    if not COPIE:
+        return out
+    for tipo in ("giornaliere", "settimanali"):
+        d = os.path.join(COPIE, tipo)
+        try:
+            for f in sorted(os.listdir(d), reverse=True):
+                if f.endswith(".json"):
+                    p = os.path.join(d, f)
+                    out.append({"tipo": tipo, "nome": f, "kb": round(os.path.getsize(p) / 1024, 1),
+                                "data": time.strftime("%d/%m/%Y %H:%M", time.localtime(os.path.getmtime(p)))})
+        except OSError:
+            pass
+    return out
+
+
+_MT = {}
+
+
+def ricarica_moduli():
+    """Se cruscotto.py o cache_ia.py sono cambiati sul disco, li ricarica: niente riavvio del servizio."""
+    import importlib
+    for m in (cruscotto.cache_ia, cruscotto):
+        try:
+            t = os.path.getmtime(m.__file__)
+            if _MT.setdefault(m.__name__, t) != t:
+                importlib.reload(m)
+                _MT[m.__name__] = t
+        except Exception:
+            log("ricarica " + m.__name__ + ": " + traceback.format_exc())
+
+
+class H(BaseHTTPRequestHandler):
+    def rispondi(self, codice, corpo=b"", tipo="text/plain; charset=utf-8"):
+        self.send_response(codice)
+        self.send_header("Content-Type", tipo)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        # la pagina non si può incorporare in un'altra (clickjacking dei pulsanti)
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+        self.send_header("Content-Length", str(len(corpo)))
+        self.end_headers()
+        self.wfile.write(corpo)
+
+    def ammesso(self, azione=False):
+        if not ip_ammesso(self.client_address[0]):
+            self.rispondi(403, b"rete non ammessa")
+            return False
+        h = (self.headers.get("Host") or "").strip().lower()
+        host = h[1:h.index("]")] if h.startswith("[") and "]" in h else h.rsplit(":", 1)[0]
+        try:
+            host_ok = host == "localhost" or ip_ammesso(host)
+        except Exception:
+            host_ok = False
+        if not host_ok:  # DNS rebinding: un nome di un altro sito che punta a 127.0.0.1
+            self.rispondi(403, b"host non ammesso")
+            return False
+        if azione and not locale(self.client_address[0]) and urlparse(self.path).path not in REMOTO_AMMESSE:
+            self.rispondi(403, b"dal telefono: solo consultazione, fatto e fissa")
+            return False
+        if azione:
+            if self.headers.get("X-Cruscotto") != "1":
+                self.rispondi(403, b"azione senza intestazione X-Cruscotto")
+                return False
+            orig = self.headers.get("Origin")
+            if orig and urlparse(orig).netloc.lower() != (self.headers.get("Host") or "").lower():
+                self.rispondi(403, b"origine non ammessa")
+                return False
+        return True
+
+    def do_GET(self):
+        try:
+            self._get()
+        except Exception:
+            log(traceback.format_exc())
+            try:
+                self.rispondi(500, b"errore interno: vedi server.err.log")
+            except Exception:
+                pass
+
+    def _get(self):
+        u = urlparse(self.path)
+        q = parse_qs(u.query)
+        azione = u.path in ("/disponi", "/apri", "/copie/apri", "/copie/ora", "/audio/imposta", "/audio/preset") or (u.path == "/sopra" and "on" in q)
+        if not self.ammesso(azione):
+            return
+        if u.path == "/disponi":
+            n = q.get("n", ["0"])[0]
+            try:
+                r = subprocess.run(["osascript", "-l", "JavaScript", os.path.join(QUI, "disponi.js"), n if n.isdigit() else "0",
+                                    q.get("m", ["auto"])[0] if q.get("m", ["auto"])[0] in ("auto", "principale", "colonne", "griglia") else "auto"],
+                                   capture_output=True, text=True, timeout=30)
+                corpo = r.stdout.strip() or json.dumps({"errore": (r.stderr.strip()[-300:] or "app Claude non aperta?")})
+            except subprocess.TimeoutExpired:
+                corpo = json.dumps({"errore": "tempo scaduto"})
+            return self.rispondi(200, corpo.encode(), "application/json")
+        if u.path == "/apri":
+            sid, tit = q.get("id", [""])[0], q.get("t", [""])[0][:500]
+            if not ID_OK.match(sid):
+                return self.rispondi(400, b"id non valido")
+            try:
+                modo = "nuova" if q.get("m", [""])[0] == "nuova" else "qui"
+                r = subprocess.run([os.path.join(QUI, "apri_sessione.sh"), sid, tit, modo], capture_output=True, text=True, timeout=30)
+                return self.rispondi(200, r.stdout.strip().encode())
+            except subprocess.TimeoutExpired:
+                return self.rispondi(504, b"tempo scaduto")
+        if u.path == "/sopra":  # ?on=1|0 imposta, senza parametro legge; la finestra propria lo applica entro 1 s
+            on = q.get("on", [None])[0]
+            if on in ("0", "1"):
+                with open(SOPRA + ".tmp", "w") as f:  # scritto e poi rinominato: l'app non legge mai un file a metà
+                    f.write(on)
+                os.replace(SOPRA + ".tmp", SOPRA)
+            try:
+                v = open(SOPRA).read().strip()
+            except OSError:
+                v = "0"
+            return self.rispondi(200, v.encode())
+        if u.path in ("/copie", "/copie/apri", "/copie/ora"):  # sezione riservata: solo da questo Mac
+            if not locale(self.client_address[0]):
+                return self.rispondi(403, b"copie: solo da questo Mac")
+            if u.path == "/copie":
+                return self.rispondi(200, json.dumps({"cartella": COPIE, "copie": elenco_copie()}, ensure_ascii=False).encode(), "application/json")
+            if self.headers.get("X-Cruscotto") != "1":
+                return self.rispondi(403, b"azione senza intestazione X-Cruscotto")
+            if u.path == "/copie/ora":
+                p = copia_snella(forza=True)
+                return self.rispondi(200 if p else 503, (p or "NAS non montato").encode())
+            nome = q.get("f", [""])[0]
+            tipo = q.get("tipo", ["giornaliere"])[0]
+            p = os.path.join(COPIE, tipo, nome) if tipo in ("giornaliere", "settimanali") and re.match(r"^[\w.-]+\.json$", nome) else COPIE
+            subprocess.run(["open", "-R", p] if p != COPIE else ["open", COPIE], timeout=10)
+            return self.rispondi(204)
+        if u.path == "/chi" and locale(self.client_address[0]):  # l'installatore controlla di parlare con questa installazione
+            return self.rispondi(200, QUI.encode())
+        if u.path == "/versione":  # cambia quando cambiano i file del cruscotto: la pagina si ricarica da sola
+            v = "-".join(str(int(os.path.getmtime(os.path.join(QUI, f)))) for f in ("cruscotto.py", "server.py", "cache_ia.py"))
+            dati = 0.0  # ultima modifica di schede, gruppi e preferenze
+            for f in glob.glob(os.path.join(cruscotto.BASE, "claude-code-sessions", "*", "*", "local_*.json")) + [
+                    os.path.join(cruscotto.BASE, "claude_desktop_config.json"), ORDINE, FATTI, FISSATE, PERS, ATTESE]:
+                try:
+                    dati = max(dati, os.path.getmtime(f))
+                except OSError:
+                    pass
+            return self.rispondi(200, (v + "-" + str(AVVIO) + "|" + str(int(dati))).encode())
+        if u.path == "/radiografia.json":  # analisi dei consumi a richiesta (sola lettura dei transcript)
+            try:
+                gr = json.loads(q.get("g", ["[]"])[0])
+                if not isinstance(gr, list) or len(gr) > 60:
+                    raise ValueError("gruppi")
+                gr = [{"t": str(x.get("t", ""))[:120], "cli": [str(c) for c in x.get("cli", [])][:10]} for x in gr if isinstance(x, dict)]
+                ore = float(q.get("ore", ["0"])[0] or 0)
+                if not math.isfinite(ore) or ore < 0:
+                    raise ValueError("ore")
+            except Exception:
+                return self.rispondi(400, b"richiesta non valida")
+            rx = radiografia.radiografia(gr, min(ore, 24 * 400) or None)
+            if not locale(self.client_address[0]):  # da altri dispositivi solo i totali: niente estratti delle conversazioni
+                rx = {k: v for k, v in rx.items() if k not in ("turni", "sub")}
+            return self.rispondi(200, json.dumps(rx).encode(), "application/json")
+        if u.path == "/elenco.json":  # tutte le sessioni, per l'albero di scelta
+            el = [{"id": r["id"], "t": r.get("titolo", ""), "g": r.get("gruppo") or "", "u": r.get("ult", 0)}
+                  for r in cruscotto.carica(min(max(int(q.get("ore", ["72"])[0]) if q.get("ore", ["72"])[0].isdigit() else 72, 1), 720),
+                                            leggi(FISSATE, [], list) + list(leggi(PERS, {}, dict).get("scelte") or []), leggi(PERS, {}, dict))]  # al massimo un mese; le già scelte restano
+            return self.rispondi(200, json.dumps(el, ensure_ascii=False).encode(), "application/json")
+        if u.path == "/proposte.json":
+            return self.rispondi(200, json.dumps(leggi(PROPOSTE, [], list), ensure_ascii=False).encode(), "application/json")
+        if u.path == "/attese.json":  # registro delle attese (aperte e chiuse)
+            return self.rispondi(200, json.dumps(leggi(ATTESE, [], list), ensure_ascii=False).encode(), "application/json")
+        if u.path == "/stato.json":  # istantanea meccanica per la Task Daily (zero token)
+            righe = cruscotto.carica(min(max(float(q.get("ore", ["48"])[0]) if q.get("ore", ["48"])[0].replace(".", "", 1).isdigit() else 48, 1), 24 * 366),
+                                     leggi(FISSATE, [], list), leggi(PERS, {}, dict))
+            fatti = {k: v for k, v in leggi(FATTI, {}, dict).items() if isinstance(v, (int, float))}
+            for r in righe:  # stesso "fatto" della pagina: la Daily vede ciò che vede l'utente
+                r["fatto"] = r["id"] in fatti and r["ult"] <= fatti[r["id"]]
+                r["attesa_app"] = r["attesa"]
+                if r["fatto"]:
+                    r["attesa"] = False
+            campi = ("id", "titolo", "area", "comm", "attesa", "attesa_app", "fatto", "azione", "stato", "ult", "turni", "cx", "archiviata")
+            snap = {"generato_ms": int(time.time() * 1000), "sessioni": [{k: r.get(k) for k in campi} for r in righe],
+                    "attese_aperte": [v for v in leggi(ATTESE, [], list) if v.get("stato") == "aperta"]}
+            return self.rispondi(200, json.dumps(snap, ensure_ascii=False).encode(), "application/json")
+        if u.path == "/finestre":  # titoli delle finestre Claude aperte (indipendente dalla lingua del menu)
+            try:
+                r = subprocess.run(["osascript", "-l", "JavaScript", "-e",
+                                    "var p=Application('System Events').processes.byName('Claude');var n=[];"
+                                    "try{p.windows().forEach(function(w){try{var t=w.name();if(t)n.push(t)}catch(e){}})}catch(e){}"
+                                    "JSON.stringify(n)"], capture_output=True, text=True, timeout=15)
+                nomi = json.loads(r.stdout.strip() or "[]")
+            except Exception:
+                nomi = []
+            return self.rispondi(200, json.dumps(nomi).encode(), "application/json")
+        if u.path in ("/audio", "/audio.json", "/audio/imposta", "/audio/preset"):  # pannello audio (audio.py)
+            try:
+                import audio
+            except ImportError:
+                return self.rispondi(404, b"pannello audio non installato su questo Mac")
+            if u.path == "/audio":
+                return self.rispondi(200, audio.pagina().encode(), "text/html; charset=utf-8")
+            if u.path == "/audio.json":
+                return self.rispondi(200, audio.stato_json().encode(), "application/json")
+            n = q.get("n", [""])[0][:200]
+            ok, msg = audio.imposta(q.get("t", [""])[0], n) if u.path == "/audio/imposta" else audio.applica_preset(n)
+            return self.rispondi(200 if ok else 400, (msg or "fatto").encode())
+        if u.path != "/":
+            return self.rispondi(404, b"non trovato")
+        ricarica_moduli()
+        try:
+            ore = float(q.get("ore", ["48"])[0])
+            if not math.isfinite(ore):
+                raise ValueError
+            ore = min(max(ore, 1), 24 * 366)
+        except ValueError:
+            ore = 48.0
+        fx = leggi(FISSATE, [], list)
+        pers = leggi(PERS, {}, dict)
+        if "visti_da" not in pers:
+            with BLOCCO:
+                scrivi(PERS, pers_aggiorna(leggi(PERS, {}, dict), {"tipo": "visti_da"}))
+            pers = leggi(PERS, {}, dict)
+        try:  # preferenze già guaste: si ripuliscono in lettura invece di bloccare la pagina
+            ordine = pulisci_ordine(leggi(ORDINE, {}, dict), {})
+        except (ValueError, TypeError):
+            log("ordine.json non valido: ignorato")
+            ordine = {}
+        fx = [x for x in fx if isinstance(x, str)]
+        fatti = {k: v for k, v in leggi(FATTI, {}, dict).items() if isinstance(v, (int, float))}
+        for k in ("nomi", "note", "sposta"):
+            if not isinstance(pers.get(k, {}), dict):
+                pers[k] = {}
+        if not isinstance(pers.get("aree", []), list):
+            pers["aree"] = []
+        pers["_attese"] = [v for v in leggi(ATTESE, [], list) if isinstance(v, dict) and v.get("stato") == "aperta"]
+        pers["_locale"] = locale(self.client_address[0])
+        pers["_consumi"] = consumi_cr.per_sessione(ore) if consumi_cr.pronto() else None  # stesso periodo della pagina, max 30 giorni
+        fc = list(fx) + (list(pers.get("scelte") or []) if pers.get("criterio") == "scelta" else [])  # le scelte si caricano anche se vecchie
+        corpo = cruscotto.pagina(cruscotto.carica(max(ore, 12), fc, pers), ore, ordine, live=True,
+                                 fatti=fatti, fissate=fx, pers=pers).encode()
+        self.rispondi(200, corpo, "text/html; charset=utf-8")
+
+    def do_POST(self):
+        try:
+            self._post()
+        except Exception:
+            log(traceback.format_exc())
+            try:
+                self.rispondi(500, b"errore interno")
+            except Exception:
+                pass
+
+    def _post(self):
+        if self.path not in ("/ordine", "/fatto", "/fissa", "/personalizza", "/attese", "/proposte"):
+            return self.rispondi(404, b"non trovato")
+        if not self.ammesso(azione=True):
+            return
+        try:
+            n = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            n = -1
+        if not 0 <= n <= MAX_CORPO:
+            return self.rispondi(413, b"corpo non valido")
+        try:
+            dati = json.loads(self.rfile.read(n) or b"{}")
+            if not isinstance(dati, dict):
+                raise ValueError("oggetto atteso")
+            with BLOCCO:  # leggi-modifica-scrivi senza perdere modifiche contemporanee
+                if self.path == "/fissa":  # {id, on}
+                    sid = str(dati.get("id", ""))
+                    if not ID_OK.match(sid):
+                        raise ValueError("id")
+                    f = [x for x in leggi(FISSATE, [], list) if x != sid]
+                    if dati.get("on"):
+                        f.insert(0, sid)
+                    scrivi(FISSATE, f)
+                elif self.path == "/fatto":  # {id, ult} segna chiusa; {id, ult: null} riapre
+                    sid = str(dati.get("id", ""))
+                    if not ID_OK.match(sid):
+                        raise ValueError("id")
+                    f = leggi(FATTI, {}, dict)
+                    ult = dati.get("ult")
+                    if ult is not None:
+                        ult = float(ult)
+                        if not math.isfinite(ult):
+                            raise ValueError("ult")
+                        f[sid] = ult
+                    else:
+                        f.pop(sid, None)
+                    scrivi(FATTI, f)
+                elif self.path == "/ordine":
+                    scrivi(ORDINE, pulisci_ordine(dati, leggi(ORDINE, {}, dict)))
+                elif self.path == "/proposte":
+                    lista, voce = proposte_aggiorna(leggi(PROPOSTE, [], list), dati)
+                    scrivi(PROPOSTE, lista)
+                    return self.rispondi(200, json.dumps(voce, ensure_ascii=False).encode(), "application/json")
+                elif self.path == "/attese":
+                    lista, voce = attese_aggiorna(leggi(ATTESE, [], list), dati)
+                    scrivi(ATTESE, lista)
+                    copia_backup()
+                    return self.rispondi(200, json.dumps(voce, ensure_ascii=False).encode(), "application/json")
+                else:
+                    scrivi(PERS, pers_aggiorna(leggi(PERS, {}, dict), dati))
+        except (ValueError, TypeError) as e:
+            return self.rispondi(400, f"dati non validi: {e}".encode())
+        copia_backup()
+        self.rispondi(204)
+
+    def log_message(self, *a):
+        pass
+
+
+if __name__ == "__main__":
+    threading.Thread(target=ciclo_copie, daemon=True).start()
+    consumi_cr.avvia()  # consumi di token di oggi, letti dai transcript ogni 2 minuti
+    H.timeout = 30  # una connessione che non manda nulla non tiene occupato un thread per sempre
+    if not righe_conf("reti.txt"):  # nessun'altra rete ammessa: si ascolta solo su questo Mac
+        srv = ThreadingHTTPServer(("127.0.0.1", PORTA), H)
+        srv.serve_forever()
+    srv = ThreadingHTTPServer(("0.0.0.0", PORTA), H)
+    # tiene anche 127.0.0.1:PORTA: un "python -m http.server" di un'altra sessione sulla stessa porta
+    # prenderebbe le richieste locali e mostrerebbe l'elenco della sua cartella (evento del 28/11/2026)
+    try:
+        loc = ThreadingHTTPServer(("127.0.0.1", PORTA), H)
+        threading.Thread(target=loc.serve_forever, daemon=True).start()
+    except OSError as e:
+        log(f"127.0.0.1:{PORTA} occupata da un altro programma: {e}")
+    srv.serve_forever()

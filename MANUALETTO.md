@@ -1,0 +1,23 @@
+# Cruscotto Daily | manualetto
+
+Per chi usa Claude Code dall'app per Mac e ha troppe sessioni aperte.
+Un quadro con tutte le tue sessioni: le trovi al volo, vedi quali aspettano te (⏳ e da quanto) e le porti avanti con un clic. Zero token: nessun dato va a modelli o servizi esterni. I dati restano sul Mac: copie in altre cartelle solo se le imposti (backup.txt, copie.txt) e la pagina è visibile solo dai dispositivi delle reti in reti.txt (per esempio il telefono via VPN).
+
+**Installazione (2 minuti)**
+1. Scompatta lo zip.
+2. Tasto destro su `installa.command` > Apri.
+3. Quando te lo chiede, dai il permesso Accessibilità al programma `avvio` (il Terminale ti dice dove sta). Serve per spostare e aprire le finestre.
+4. Ti ritrovi "Cruscotto Daily" in ~/Applications: trascinalo nel Dock.
+
+**Uso**
+- **📌 sempre sopra** lo tiene sopra le altre finestre; ☾ ☀ ◐ cambiano il tema.
+- In alto c'è **Working**: le sessioni delle ultime 12 ore e quelle fissate con il 📌.
+- **⏳ 2 h** = la sessione aspetta te da 2 ore: grigio sotto 1 ora, arancio da 1 ora, rosso da 4 ore. Il 🖥 verde indica che ha una finestra aperta.
+- Clic sulla tessera, poi "porta avanti": la finestra torna davanti.
+- "finestre Claude: tutte": le mette in griglia, sopra a tutto.
+- "periodo": da 6 ore a 6 mesi, oppure "dal giorno..." con il calendario.
+- Con "ordina" scegli l'ordine: orario, turni o in attesa prima.
+
+**Togliere tutto:** `disinstalla.command`, che sposta tutto nel Cestino.
+
+**Consumi e radiografia.** Sotto ogni tessera il numero con il simbolo ◔ sono i token equivalenti consumati dalla sessione nel periodo scelto. Cliccandolo si apre di lato la radiografia della sessione: di cosa è fatto il consumo (scrittura delle risposte, rilettura del contesto, materiale nuovo, ricarica della cache), cosa ha pesato (skill, documenti letti, comandi, connettori, subagenti, pause e compattazioni), la lunghezza della conversazione nel tempo, le richieste più care e i subagenti. La spunta "con figlie e nipoti" somma le sessioni avviate da quella, con il dettaglio per sessione; il periodo si cambia in alto nel pannello (anche "tutta la sessione"). Lo stesso pannello si apre dalle righe di menu, consumi. I dati vengono dai transcript locali, senza consumare token; la divisione fra le cause del materiale nuovo è una stima in proporzione al testo entrato nel contesto. Esc o la crocetta chiudono il pannello.

@@ -1,0 +1,56 @@
+# Cruscotto Daily | rev 0003
+
+Quadro delle sessioni di Claude Code (app desktop per Mac): una tessera per sessione, divise per area
+e commessa, con ⏳ e il tempo di attesa sulle sessioni che aspettano te.
+Gira sul Mac come piccolo servizio locale, si aggiorna ogni minuto e non consuma token.
+
+## Installazione
+1. Scarica e scompatta il pacchetto (su GitHub: Code > Download ZIP).
+2. Doppio clic su `installa.command` (la prima volta: tasto destro > Apri, se macOS chiede conferma).
+3. Dai il permesso Accessibilità al programma `avvio` indicato dal Terminale (non a python3):
+   serve per disporre le finestre e per aprire una sessione in una nuova finestra.
+4. Si apre la finestra del cruscotto; l'app "Cruscotto Daily" resta in `~/Applications`, da trascinare nel Dock.
+
+Requisiti: macOS con l'app Claude (sezione Code) e Python 3.8 o successivo (anche quello di sistema,
+presente con gli Strumenti da riga di comando: `xcode-select --install`). Con il compilatore Swift
+(Strumenti da riga di comando) i due piccoli programmi `avvio` e `nuova_finestra` si compilano dal sorgente.
+
+## Uso
+- "📌 sempre sopra": il cruscotto resta sopra le altre finestre. Un clic sull'icona nel Dock lo riporta davanti.
+- "↻ aggiorna" (blu) ricarica subito; opzioni, legenda, consumi e copie stanno nel "☰ menu" e diventano celesti quando sono aperti.
+- In testa "Working": sessioni fissate e attive nelle ultime 12 ore; restano anche nel loro gruppo.
+- Filtri "⏳ solo chi aspetta me" e "☑ solo le mie spuntate"; "ordina": recenti, vecchie, alfabetico, a mano, in attesa prima.
+- Clic su una tessera: "apri" (porta avanti la sua finestra; se non c'è o il titolo non è unico, la apre nella finestra
+  principale), "⧉ nuova finestra", "fatto" / "riapri", "fissa" / "togli", nota, evidenzia.
+- "finestre Claude 2 · 3 · 4 · 6 · tutte", con la disposizione scelta in opzioni (automatica, principale grande, colonne, griglia).
+- Trascina aree, commesse e tessere: l'ordine resta. "+ area" crea un'area tua, "✕ elimina area" la toglie.
+- ◔ sotto una tessera: token consumati nel periodo; un clic apre la radiografia (vedi MANUALETTO.md).
+- Indirizzo: http://127.0.0.1:8765. Da altri dispositivi solo se la loro rete è in `reti.txt`; da lì si può consultare,
+  segnare "fatto" e fissare, e la radiografia mostra solo i totali.
+
+## File di configurazione (in `~/dai-tools/cruscotto/`)
+- `reti.txt`: reti ammesse oltre al Mac. Vuoto = solo il Mac.
+- `aree.txt`: quali cartelle di lavoro vanno in quale area (cantiere, progetto, amministrazione, ai, casa).
+- `backup.txt`: cartella dove copiare a ogni modifica ordine, "fatto", fissate, preferenze, attese e proposte. Vuoto = nessuna copia.
+- `copie.txt`: cartella delle copie snelle giornaliere (e del lunedì settimanali) dell'elenco sessioni. Vuoto = nessuna copia.
+  Il nome di ogni copia contiene utente e Mac: più persone sulla stessa cartella non si sovrascrivono.
+- Per partire dalla configurazione salvata altrove: `CRUSCOTTO_DA=/percorso/della/cartella ./installa.command`.
+- Porta diversa: `CRUSCOTTO_PORTA=8790 ./installa.command` (resta anche per l'app nel Dock).
+
+## Cosa legge e cosa scrive
+- Legge: `~/Library/Application Support/Claude/` (schede delle sessioni, gruppi) e i transcript in `~/.claude/projects/`.
+- Scrive solo in `~/dai-tools/cruscotto/` (configurazione, registro errori `server.err.log`) e, se impostate,
+  nelle cartelle di `backup.txt` e `copie.txt`. Nessun dato va a modelli o servizi esterni.
+
+## Aggiornamento
+Basta rilanciare `installa.command` della versione nuova: la prepara a parte e sostituisce la vecchia solo se tutto è
+andato bene; la configurazione resta.
+
+## Disinstallazione
+Doppio clic su `disinstalla.command`: ferma il servizio, chiude l'app e sposta tutto nel Cestino, dicendo cosa non è
+riuscito. Il permesso Accessibilità si toglie a mano da Impostazioni di Sistema.
+
+## Limiti noti
+- Stato e "serve" vengono dal riepilogo che l'app scrive a fine turno: possono essere indietro.
+- "nuova finestra" funziona se la sessione è visibile nella barra laterale dell'app (gruppo aperto).
+- Il pannello audio esiste solo dove è installato a parte (`audio.py`, non incluso).

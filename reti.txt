@@ -1,0 +1,4 @@
+# Reti da cui si può aprire il cruscotto oltre a questo Mac (inizio dell'indirizzo o rete CIDR, una per riga).
+# Vuoto = solo questo Mac: il servizio non ascolta nemmeno sulle altre interfacce.
+# Esempio per il telefono via VPN:
+# 10.0.

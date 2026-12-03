@@ -1,0 +1,5 @@
+# Cartelle di lavoro -> area del cruscotto (una per riga: inizio del percorso, spazio, area).
+# Aree: cantiere, progetto, amministrazione, ai, casa. Le cartelle non elencate vanno in "Non assegnate".
+# Esempi:
+# /Volumes/Lavori cantiere
+# /Volumes/Progetti progetto

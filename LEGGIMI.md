@@ -18,7 +18,9 @@ presente con gli Strumenti da riga di comando: `xcode-select --install`). Con il
 ## Uso
 - "📌 sempre sopra": il cruscotto resta sopra le altre finestre. Un clic sull'icona nel Dock lo riporta davanti.
 - "↻ aggiorna" (blu) ricarica subito; opzioni, legenda, consumi e copie stanno nel "☰ menu" e diventano celesti quando sono aperti.
-- In testa "Working": sessioni fissate e attive nelle ultime 12 ore; restano anche nel loro gruppo.
+- In testa "In corso": prima chi aspetta te (da più tempo in alto), poi le fissate e le attive nelle ultime 12 ore; restano anche nel loro gruppo.
+- Il numero "aspettano te" in alto è un filtro: un clic mostra solo chi aspetta, un altro clic torna a tutto.
+- Opzioni e legenda si aprono dal menu e si richiudono con Esc o con un clic fuori. Il lampeggio è spento di default (si accende in opzioni).
 - Filtri "⏳ solo chi aspetta me" e "☑ solo le mie spuntate"; "ordina": recenti, vecchie, alfabetico, a mano, in attesa prima.
 - Clic su una tessera: "apri" (porta avanti la sua finestra; se non c'è o il titolo non è unico, la apre nella finestra
   principale), "⧉ nuova finestra", "fatto" / "riapri", "fissa" / "togli", nota, evidenzia.
@@ -28,7 +30,8 @@ presente con gli Strumenti da riga di comando: `xcode-select --install`). Con il
 - In fondo alla pagina, "Saggi": se Codex e Antigravity stanno lavorando adesso, su cosa e da quanto, le attività di oggi
   e una barra del consumo di oggi (token per Codex, passi per Antigravity) rispetto al giorno più pesante delle ultime due
   settimane. Solo dati locali, solo da questo Mac; la quota residua dei fornitori non è leggibile. Le cartelle `SAGGI/`
-  dei giri si imparano da sole; altre si aggiungono in `saggi.txt`, una per riga.
+  dei giri si imparano da sole; altre si aggiungono in `saggi.txt`, una per riga. Per ogni lancio in corso si vede il livello
+  (low, medium, high) e c'è "ferma", che chiede conferma e ferma solo quel lancio dei saggi.
 - Indirizzo: http://127.0.0.1:8765. Da altri dispositivi solo se la loro rete è in `reti.txt`; da lì si può consultare,
   segnare "fatto" e fissare, e la radiografia mostra solo i totali.
 

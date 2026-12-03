@@ -455,7 +455,7 @@ class H(BaseHTTPRequestHandler):
     def _get(self):
         u = urlparse(self.path)
         q = parse_qs(u.query)
-        azione = u.path in ("/disponi", "/apri", "/copie/apri", "/copie/ora", "/audio/imposta", "/audio/preset") or (u.path == "/sopra" and "on" in q)
+        azione = u.path in ("/disponi", "/apri", "/copie/apri", "/copie/ora", "/saggi/ferma", "/audio/imposta", "/audio/preset") or (u.path == "/sopra" and "on" in q)
         if not self.ammesso(azione):
             return
         if u.path == "/disponi":
@@ -553,6 +553,13 @@ class H(BaseHTTPRequestHandler):
             snap = {"generato_ms": int(time.time() * 1000), "sessioni": [{k: r.get(k) for k in campi} for r in righe],
                     "attese_aperte": [v for v in leggi(ATTESE, [], list) if v.get("stato") == "aperta"]}
             return self.rispondi(200, json.dumps(snap, ensure_ascii=False).encode(), "application/json")
+        if u.path == "/saggi/ferma":  # ferma un lancio dei saggi: solo da questo Mac, solo con l'intestazione del cruscotto
+            if not locale(self.client_address[0]) or self.headers.get("X-Cruscotto") != "1":
+                return self.rispondi(403, b"ferma: solo dal cruscotto su questo Mac")
+            import saggi
+            pid = q.get("pid", [""])[0]
+            esito = saggi.ferma(pid) if pid.isdigit() else None
+            return self.rispondi(200 if esito else 404, (esito or "nessun saggio al lavoro con questo numero").encode())
         if u.path == "/saggi":  # pannello Saggi: cosa fanno Codex e Antigravity (solo da questo Mac: mostra nomi di cartelle)
             if not locale(self.client_address[0]):
                 return self.rispondi(403, b"saggi: solo da questo Mac")

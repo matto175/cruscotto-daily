@@ -11,7 +11,7 @@ Un quadro con tutte le tue sessioni: le trovi al volo, vedi quali aspettano te (
 
 **Uso**
 - **📌 sempre sopra** lo tiene sopra le altre finestre; ☾ ☀ ◐ cambiano il tema.
-- In alto c'è **Working**: le sessioni delle ultime 12 ore e quelle fissate con il 📌.
+- In alto c'è **In corso**: prima chi aspetta te, poi le sessioni delle ultime 12 ore e quelle fissate con il 📌. Clic sul numero "aspettano te" per vedere solo quelle.
 - **⏳ 2 h** = la sessione aspetta te da 2 ore: grigio sotto 1 ora, arancio da 1 ora, rosso da 4 ore. Il 🖥 verde indica che ha una finestra aperta.
 - Clic sulla tessera, poi "porta avanti": la finestra torna davanti.
 - "finestre Claude: tutte": le mette in griglia, sopra a tutto.

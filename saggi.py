@@ -48,8 +48,27 @@ def _cwd(pid):
     return " --cd " + n[0] if n else ""
 
 
+def _arg(cmd, nome):
+    m = re.search(re.escape(nome) + r"[ =](\w+)", cmd)
+    return m.group(1) if m else ""
+
+
+def _livello_codex(cmd):
+    """il livello di Codex sta nell'intestazione del suo log (saggio.sh: -o <out>.md.tmp, log <out>.log)"""
+    m = re.search(r" -o (\S+?)\.md\.tmp", cmd)
+    if not m:
+        return _arg(cmd, "model_reasoning_effort")
+    try:
+        with open(m.group(1) + ".log", errors="replace") as f:
+            testa = f.read(3000)
+    except OSError:
+        return ""
+    m = re.search(r"reasoning effort:\s*(\w+)", testa)
+    return m.group(1) if m else ""
+
+
 def processi():
-    """saggi al lavoro adesso: [(saggio, secondi, argomenti)]"""
+    """saggi al lavoro adesso: [(saggio, secondi, argomenti, pid, livello)]"""
     try:
         out = subprocess.run(["ps", "-axo", "pid=,etime=,command="], capture_output=True, text=True, timeout=5).stdout
     except (OSError, subprocess.SubprocessError):
@@ -59,11 +78,11 @@ def processi():
         pid, et, cmd = (riga.strip().split(None, 2) + ["", ""])[:3]
         prog = os.path.basename(cmd.split(" ")[0])
         if prog == "codex" and re.search(r" exec(?!-)\b", cmd):
-            trovati.append(("codex", _secondi(et), cmd + _cwd(pid)))
+            trovati.append(("codex", _secondi(et), cmd + _cwd(pid), pid, _livello_codex(cmd)))
         elif prog == "agy" and (" -p" in cmd or "--print" in cmd):
-            trovati.append(("agy", _secondi(et), _cwd(pid) or cmd[:200]))
+            trovati.append(("agy", _secondi(et), _cwd(pid) or cmd[:200], pid, _arg(cmd, "--effort")))
         elif prog == "kimi" and (" -p" in cmd or "--print" in cmd):
-            trovati.append(("kimi", _secondi(et), _cwd(pid) or cmd[:200]))
+            trovati.append(("kimi", _secondi(et), _cwd(pid) or cmd[:200], pid, ""))
     return trovati
 
 
@@ -86,7 +105,7 @@ def _cosa(cmd):
 
 def _cartelle_note(attivi):
     visti = _leggi(VISTI, [])
-    nuove = [c for c in (_cartella_saggi(cmd) for _, _, cmd in attivi) if c and c not in visti]
+    nuove = [c for c in (_cartella_saggi(x[2]) for x in attivi) if c and c not in visti]
     if nuove:
         visti = (visti + nuove)[-200:]
         _scrivi(VISTI, visti)
@@ -186,11 +205,11 @@ def stato():
     n_agy, passi_agy, ult_agy, dove_agy, occ_agy = _agy_oggi()
 
     def adesso(s):
-        mio = [(sec, cmd) for x, sec, cmd in attivi if x == s]
+        mio = sorted([x for x in attivi if x[0] == s], key=lambda x: -x[1])
         if not mio:
             return None
-        sec, cmd = max(mio)
-        return {"da": sec, "cosa": _cosa(cmd) or "al lavoro", "n": len(mio)}
+        return {"da": mio[0][1], "cosa": _cosa(mio[0][2]) or "al lavoro", "n": len(mio), "livello": mio[0][4],
+                "lanci": [{"pid": int(x[3]), "da": x[1], "livello": x[4], "cosa": _cosa(x[2])} for x in mio]}
 
     righe = [
         {"id": "codex", "nome": "Codex", "modello": "gpt-6.2-astra", "adesso": adesso("codex"),
@@ -218,6 +237,16 @@ def stato():
     except OSError:
         pass
     return {"ora": dt.datetime.now().strftime("%H:%M"), "saggi": righe, "cartelle": len(cartelle)}
+
+
+def ferma(pid):
+    """ferma un lancio dei saggi: solo se il pid è proprio un saggio al lavoro adesso (mai un altro processo)"""
+    import signal
+    for x in processi():
+        if x[3] == str(pid):
+            os.kill(int(pid), signal.SIGTERM)
+            return f"fermato {x[0]} (pid {pid})"
+    return None
 
 
 if __name__ == "__main__":

@@ -24,11 +24,13 @@ if [ "$esito" = "finestra" ]; then echo "portata in primo piano la sua finestra"
 if [ "$MODO" != "nuova" ]; then
   open "claude://claude.ai/epitaxy/$ID" && echo "aperta nella finestra principale" || echo "apertura non riuscita"; exit 0
 fi
-if [ -x "$QUI/nuova_finestra" ] && [ -n "$TITOLO" ]; then
+# modo nuova: mai ripiegare sulla finestra principale (cambierebbe la sessione che vi è aperta); si dice perché non è riuscito
+[ -x "$QUI/nuova_finestra" ] && [ -n "$TITOLO" ] || { echo "nuova finestra non disponibile: usa apri"; exit 0; }
+msg=$("$QUI/nuova_finestra" "$TITOLO" 2>&1); rc=$?
+if [ $rc -eq 7 ] && [ "$(cat "$QUI/sopra.txt" 2>/dev/null)" = "1" ]; then
+  # la riga è coperta dal cruscotto "sempre sopra": lo si abbassa un attimo, si riprova, poi si rimette com'era
+  printf 0 > "$QUI/sopra.tmp" && mv "$QUI/sopra.tmp" "$QUI/sopra.txt"; sleep 1.5
   msg=$("$QUI/nuova_finestra" "$TITOLO" 2>&1); rc=$?
-  if [ $rc -eq 0 ]; then echo "$msg"; exit 0; fi
-  if [ $rc -eq 5 ]; then echo "$msg"; exit 0; fi  # il clic è partito: non aprire anche il link
-else
-  msg="apertura in nuova finestra non disponibile"
+  printf 1 > "$QUI/sopra.tmp" && mv "$QUI/sopra.tmp" "$QUI/sopra.txt"
 fi
-if open "claude://claude.ai/epitaxy/$ID"; then echo "aperta nella finestra principale ($msg)"; else echo "apertura non riuscita ($msg)"; fi
+if [ $rc -eq 0 ]; then echo "$msg"; else echo "nuova finestra non aperta: $msg (la finestra principale non è stata toccata)"; fi

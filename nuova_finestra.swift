@@ -4,7 +4,7 @@
 // mancante, 5 clic fatto ma nessuna nuova finestra, 6 app Claude non aperta, 7 la riga è coperta da un'altra finestra.
 import Cocoa
 let target = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : ""
-if target == "--version" { print("nuova_finestra 1.3"); exit(0) }
+if target == "--version" { print("nuova_finestra 1.4"); exit(0) }
 if target.isEmpty { print("uso: nuova_finestra \"titolo\""); exit(1) }
 guard let a = NSRunningApplication.runningApplications(withBundleIdentifier: "com.anthropic.claudefordesktop").first else { print("app Claude non aperta"); exit(6) }
 guard AXIsProcessTrusted() else { print("manca il permesso Accessibilità"); exit(4) }
@@ -32,7 +32,14 @@ if tt.count > perFinestra.count { print("più sessioni con lo stesso titolo"); e
 let t = tt[0]
 let prima = finestre().filter { $0 == target }.count
 a.activate(options: [])
-if let w = el(t, kAXWindowAttribute as String) { AXUIElementPerformAction(w, kAXRaiseAction as CFString) }
+// il primo clic su un'app non in primo piano la attiva soltanto: si clicca solo quando Claude è davanti
+for _ in 0..<20 { if NSWorkspace.shared.frontmostApplication?.processIdentifier == a.processIdentifier { break }; Thread.sleep(forTimeInterval: 0.1) }
+Thread.sleep(forTimeInterval: 0.2)
+if let w = el(t, kAXWindowAttribute as String) {  // la finestra della riga deve essere quella attiva, o il primo clic la attiva soltanto
+  AXUIElementPerformAction(w, kAXRaiseAction as CFString)
+  AXUIElementSetAttributeValue(w, kAXMainAttribute as CFString, kCFBooleanTrue)
+  AXUIElementSetAttributeValue(w, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+}
 AXUIElementPerformAction(t, "AXScrollToVisible" as CFString)
 var p = CGPoint(x: -1, y: -1)
 for _ in 0..<10 {  // aspetta che la barra laterale smetta di scorrere
@@ -63,10 +70,17 @@ guard let vecchio = CGEvent(source: nil)?.location,
       let torna = CGEvent(mouseEventSource: src, mouseType: .mouseMoved, mouseCursorPosition: .zero, mouseButton: .left)
 else { print("eventi di sistema non disponibili"); exit(5) }
 cmdGiu.flags = .maskCommand; cmdSu.flags = []
-cmdGiu.post(tap: .cghidEventTap)
-Thread.sleep(forTimeInterval: 0.05)
-for e in [giu, su] { e.flags = .maskCommand; e.post(tap: .cghidEventTap); Thread.sleep(forTimeInterval: 0.08) }
-cmdSu.post(tap: .cghidEventTap)
+func cmdClic() {
+  cmdGiu.post(tap: .cghidEventTap)
+  Thread.sleep(forTimeInterval: 0.05)
+  for e in [giu, su] { e.flags = .maskCommand; e.post(tap: .cghidEventTap); Thread.sleep(forTimeInterval: 0.08) }
+  cmdSu.post(tap: .cghidEventTap)
+}
+func aperta(_ giri: Int) -> Bool { for _ in 0..<giri { Thread.sleep(forTimeInterval: 0.3); if finestre().filter({ $0 == target }).count > prima { return true } }; return false }
+cmdClic()
+// se il primo clic ha solo attivato la finestra (succede con Electron), un secondo Cmd-clic apre la sessione
+var esito = aperta(5)
+if !esito { cmdClic(); esito = aperta(10) }
 torna.location = vecchio; torna.post(tap: .cghidEventTap)
-for _ in 0..<12 { Thread.sleep(forTimeInterval: 0.3); if finestre().filter({ $0 == target }).count > prima { print("aperta in una nuova finestra"); exit(0) } }
+if esito { print("aperta in una nuova finestra"); exit(0) }
 print("clic fatto ma nessuna nuova finestra"); exit(5)

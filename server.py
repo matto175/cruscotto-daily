@@ -553,6 +553,15 @@ class H(BaseHTTPRequestHandler):
             snap = {"generato_ms": int(time.time() * 1000), "sessioni": [{k: r.get(k) for k in campi} for r in righe],
                     "attese_aperte": [v for v in leggi(ATTESE, [], list) if v.get("stato") == "aperta"]}
             return self.rispondi(200, json.dumps(snap, ensure_ascii=False).encode(), "application/json")
+        if u.path == "/saggi":  # pannello Saggi: cosa fanno Codex e Antigravity (solo da questo Mac: mostra nomi di cartelle)
+            if not locale(self.client_address[0]):
+                return self.rispondi(403, b"saggi: solo da questo Mac")
+            try:
+                import saggi
+                corpo = json.dumps(saggi.stato(), ensure_ascii=False)
+            except Exception as e:
+                corpo = json.dumps({"errore": str(e)[:200]})
+            return self.rispondi(200, corpo.encode(), "application/json")
         if u.path == "/finestre":  # titoli delle finestre Claude aperte (indipendente dalla lingua del menu)
             try:
                 r = subprocess.run(["osascript", "-l", "JavaScript", "-e",

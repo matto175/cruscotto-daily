@@ -506,6 +506,30 @@ AUDIO_LINK = ('<a href="/audio" style="color:inherit">&#9835; audio</a> '
               if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "audio.py")) else "")
 
 
+SAGGI_JS = r"""
+(function(){
+const box=document.createElement("section");box.id="saggi";
+box.innerHTML='<h2 style="font-size:14px;margin:18px 0 6px">Saggi <span class="nota" id="saggi-ora"></span></h2><table id="saggi-t" style="border-collapse:collapse;font-size:13px;width:100%;max-width:980px"></table>';
+document.body.appendChild(box);
+const dur=s=>s<60?s+" s":s<3600?Math.round(s/60)+" min":Math.floor(s/3600)+" h "+String(Math.round(s%3600/60)).padStart(2,"0")+" min";
+const num=n=>n>=1e6?(n/1e6).toFixed(1).replace(".",",")+" M":n>=1e3?Math.round(n/1e3)+" k":String(n);
+const ora=t=>t?new Date(t*1000).toLocaleTimeString("it-IT",{hour:"2-digit",minute:"2-digit"}):"n.d.";
+const esc=x=>String(x).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function carica(){fetch("/saggi").then(r=>r.json()).then(d=>{
+ const t=document.getElementById("saggi-t");if(d.errore){t.innerHTML="<tr><td>"+esc(d.errore)+"</td></tr>";return;}
+ document.getElementById("saggi-ora").textContent="aggiornato alle "+d.ora+" · si aggiorna ogni 30 s";
+ const td='style="padding:4px 10px;border-bottom:1px solid rgba(128,128,128,.35);vertical-align:middle"';
+ let h='<tr><th '+td+' align="left">saggio</th><th '+td+' align="left">adesso</th><th '+td+' align="right">fatte oggi</th><th '+td+' align="left">consumo oggi</th><th '+td+' align="left">ultima attività</th></tr>';
+ d.saggi.forEach(r=>{const a=r.adesso;
+  const stato=a?'<b>al lavoro</b> da '+dur(a.da)+' · '+esc(a.cosa)+(a.n>1?' ('+a.n+' in parallelo)':''):'fermo';
+  const pc=Math.min(100,Math.round(100*r.consumo/(r.massimo||1)));
+  const barra='<span title="rispetto al giorno più pesante degli ultimi 14" style="display:inline-block;width:120px;height:8px;border:1px solid rgba(128,128,128,.6);vertical-align:middle;margin-right:6px"><span style="display:block;height:100%;width:'+pc+'%;background:currentColor;opacity:.55"></span></span>';
+  h+='<tr><td '+td+'>'+esc(r.nome)+' <span class="nota">'+esc(r.modello)+'</span></td><td '+td+'>'+stato+'</td><td '+td+' align="right" title="fasi dei giri saggi chiuse oggi + altre sessioni di oggi">'+r.fatte+(r.altre?' <span class="nota">+ '+r.altre+' altre</span>':'')+'</td><td '+td+'>'+barra+num(r.consumo)+' '+esc(r.unita)+'</td><td '+td+'>'+ora(r.ultimo)+'</td></tr>';});
+ t.innerHTML=h;}).catch(()=>{});}
+carica();setInterval(carica,30000);})();
+"""
+
+
 def js_sicuro(x):
     """JSON da mettere dentro <script>: "<" diventa \\u003c, così un "</script>" nei dati non chiude lo script."""
     return json.dumps(x, ensure_ascii=False).replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
@@ -885,7 +909,7 @@ document.getElementById("copia-ora").onclick=e=>{{e.preventDefault();act("/copie
 // aggiornamento automatico ogni minuto (filtri, tessere aperte e gruppi chiusi restano)
 let ultCerca=0;ce.addEventListener("input",()=>ultCerca=Date.now());
 if(LIVE)setInterval(()=>{{if(!trasc&&!modifica&&(document.activeElement!==ce||!ce.value||Date.now()-ultCerca>120000))location.reload();}},300000);
-const ORE_P={min(float(ore), 720)};{RX_JS}</script></body></html>'''
+const ORE_P={min(float(ore), 720)};{RX_JS}{SAGGI_JS if live and (pers or {}).get('_locale') else ''}</script></body></html>'''
 
 
 def main():

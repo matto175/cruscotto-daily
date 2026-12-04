@@ -22,6 +22,7 @@ presente con gli Strumenti da riga di comando: `xcode-select --install`). Con il
 - Le tessere chiuse mostrano un solo segnale (da approvare, attende risposta, da guardare) e ⏳; token e dettagli quando le apri.
   "In corso" resta a tessere, le aree sotto sono un elenco compatto, una riga per sessione.
 - Il numero "aspettano te" in alto è un filtro: un clic mostra solo chi aspetta, un altro clic torna a tutto.
+- Temi in opzioni: scuro, chiaro, come il sistema e ">_" terminale (monospazio, angoli vivi, segnali scritti come [APPROVA], [RISPOSTA], [NUOVO]).
 - Opzioni e legenda si aprono dal menu e si richiudono con Esc o con un clic fuori. Il lampeggio è spento di default (si accende in opzioni).
 - Filtri "⏳ solo chi aspetta me" e "☑ solo le mie spuntate"; "ordina": recenti, vecchie, alfabetico, a mano, in attesa prima.
 - Clic su una tessera: "apri" (porta avanti la sua finestra; se non c'è o il titolo non è unico, la apre nella finestra

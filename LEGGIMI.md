@@ -23,6 +23,9 @@ presente con gli Strumenti da riga di comando: `xcode-select --install`). Con il
   "In corso" resta a tessere, le aree sotto sono un elenco compatto, una riga per sessione.
 - Il numero "aspettano te" in alto è un filtro: un clic mostra solo chi aspetta, un altro clic torna a tutto.
 - Temi in opzioni: scuro, chiaro, come il sistema e ">_" terminale (monospazio, angoli vivi, segnali scritti come [APPROVA], [RISPOSTA], [NUOVO]).
+- Testata compatta: il numero di chi aspetta te (un clic filtra solo quelle sessioni), il campo cerca, "◐" per lo stato (ora, periodo, aggiornamento, Saggi) e "⋯" per il menu a espansione (filtri, aggiorna, zoom, opzioni, legenda, consumi, agenti). Le aree stanno su una riga che scorre, prima quelle dove qualcuno aspetta. Scorrendo la pagina la testata si riduce a una riga. Sul telefono il menu sale dal basso. "⋯ → testata di prima" (o `?t2=0` nell'indirizzo) torna alla testata precedente su quel dispositivo; `?t2=1` la riattiva.
+- Zoom: "A−", "100%", "A+" nel menu ingrandiscono o riducono la pagina dal 50% al 250%; ogni dispositivo ricorda il suo valore.
+- Agenti: nel menu, "agenti" mostra i subagenti per tipo negli ultimi 30 giorni (lanci, modello, token, durata, esiti), letti dai transcript locali (`agenti.py`); sulle tessere il segno ⚙ indica i subagenti della sessione nelle ultime 24 ore.
 - Opzioni e legenda si aprono dal menu e si richiudono con Esc o con un clic fuori. Il lampeggio è spento di default (si accende in opzioni).
 - Filtri "⏳ solo chi aspetta me" e "☑ solo le mie spuntate"; "ordina": recenti, vecchie, alfabetico, a mano, in attesa prima.
 - Clic su una tessera: "apri" (porta avanti la sua finestra; se non c'è o il titolo non è unico, la apre nella finestra

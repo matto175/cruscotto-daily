@@ -13,6 +13,7 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cache_ia  # noqa: E402
+import agenti  # noqa: E402  subagenti dai file locali (07/12/2026)
 
 BASE = os.path.expanduser("~/Library/Application Support/Claude")
 E = html.escape
@@ -322,6 +323,13 @@ def tessera(r, massimo, pers=None):
         if r.get("tok_fam", 0) > r["tok"]:
             tok_h += f' &middot; con figlie {mt(r["tok_fam"])}'
         tok_h += " &#128300;</button>"
+    ag_l = agenti.per_sessione(r.get("cli", []))  # subagenti delle ultime 24 ore
+    ag_n = sum(1 for a in ag_l if a["lavora"])
+    if ag_l:
+        ag_d = [{"t": a["tipo"], "m": a["modello"], "c": a["cosa"][:80], "w": a["modo"], "l": a["lavora"],
+                 "d": int((a["t1"] or 0) - (a["t0"] or 0)), "i": a["inp"] + a["cw"] + a["cr"], "o": a["out"]} for a in ag_l[:30]]
+        tok_h += (f'<button class="agb" data-a="{E(json.dumps(ag_d), quote=True)}" title="subagenti di questa sessione nelle ultime 24 ore'
+                  f' (al lavoro = scritto negli ultimi 90 s)">&#9881; {str(ag_n) + " al lavoro" if ag_n else len(ag_l)}</button>')
     if r.get("prog"):  # nata da un thread dei Progetti (beta): "apri" la porta nella finestra principale
         arch += f' <span class="arch" title="sessione di un progetto di claude.ai: si apre nella finestra principale">progetto {E(r["prog"])}</span>'
     if r.get("madre_t"):
@@ -335,7 +343,7 @@ def tessera(r, massimo, pers=None):
         nota_h += (f'<p class="seg">&#9670; segnalata da {E(str(sg.get("da") or "Claude"))}'
                    + (f': {E(str(sg.get("motivo")))}' if sg.get("motivo") else "")
                    + f' <button class="sgx live" data-id="{E(r["id"], quote=True)}" title="togli la segnalazione">&#10005;</button></p>')
-    return f'''<details class="t{' attesa' if r['attesa'] else ''}{' fatto' if r.get('fatto') else ''}{' ev' if ev else ''}{' sc' if sg else ''}{' ' + ta if ta else ''}{' doppio' if ta == 'appr' and reg else ''}{' nv' if nv else ''}" draggable="true" data-k="{i}" data-u="{int(r['ult'])}" data-n="{r['turni']}" data-a="{1 if r['attesa'] else 0}" data-tt="{E(r['titolo'].lower(), quote=True)}"{cx} style="--c:{calore(r['turni'], massimo)}">
+    return f'''<details class="t{' attesa' if r['attesa'] else ''}{' fatto' if r.get('fatto') else ''}{' ev' if ev else ''}{' sc' if sg else ''}{' ' + ta if ta else ''}{' doppio' if ta == 'appr' and reg else ''}{' nv' if nv else ''}" draggable="true" data-k="{i}" data-u="{int(r['ult'])}" data-n="{r['turni']}" data-a="{1 if r['attesa'] else 0}" data-ag="{ag_n}" data-tt="{E(r['titolo'].lower(), quote=True)}"{cx} style="--c:{calore(r['turni'], massimo)}">
 <summary><div class="top"><svg viewBox="0 0 24 24">{ICONE.get(r['area'], ICONE['mia'])}</svg><span class="cache" title="cache dei prompt (stima)"></span>{pin}{q}</div>
 <h4>{E(testa)}<span class="rest"> {E(resto)}</span>{arch}</h4><p class="sub">{E(resto)}</p>{serve}{nota_h}
 <span class="dt"><span class="aperta" title="finestra aperta"><svg class="pc" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></svg></span>{gg} {dt.strftime("%d/%m/%Y")} &middot; {dt.strftime("%H:%M")}{riga3}{tok_h}</span><span class="m"><span class="aperta" title="finestra aperta"><svg class="pc" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></svg></span>{r['turni']} turni &middot; {quando}{riga3}{tok_h}</span></summary>
@@ -451,6 +459,48 @@ def mt(x):
     return (f"{x / 1e6:.1f} M" if x >= 1e6 else f"{x / 1e3:.0f} k").replace(".", ",")
 
 
+def pannello_agenti():
+    """Pannello del menu: subagenti per tipo negli ultimi 30 giorni (agenti.py, sola lettura). 07/12/2026."""
+    import importlib  # agenti.py modificato dopo l'avvio del server: si ricarica
+    mt_a = os.path.getmtime(agenti.__file__)
+    if getattr(agenti, "_MT_CARICATO", None) != mt_a:
+        importlib.reload(agenti)
+    agenti._MT_CARICATO = mt_a
+    try:
+        st = agenti.statistiche()
+    except Exception:
+        st = None
+    if not st:
+        return '<p class="nota-c">statistiche dei subagenti in calcolo (circa 10 s): riapri il pannello tra poco</p>'
+    rr = st["righe"]
+    def riga(k, a, sotto=False):
+        mod = max(a["mod"], key=a["mod"].get).replace("claude-", "")
+        es = a["ok"] + a["ko"]
+        ok = f'{100 * a["ok"] / es:.0f}%' if es else "n.d."
+        nome = E(k[1]) if sotto else E(k[0])
+        return (f'<tr class="{"gp" if sotto else ""}"><td>{"&nbsp;&nbsp;&#8627; " if sotto else ""}{nome}</td><td>{E(mod)}</td><td class="n">{a["n"]}</td>'
+                f'<td class="n">{mt(a["inp"] / a["n"])}</td><td class="n">{mt(a["out"] / a["n"])}</td>'
+                f'<td class="n">{a["dur"] / a["n"] / 60:.1f} min</td><td class="n">{ok}</td><td class="n">{a["ko"]}</td><td class="n">{a["nd"]}</td>'
+                f'<td class="n">{a.get("rif", 0)}</td><td>{E(str(a.get("qwen", "")))}</td></tr>').replace(".", ",", 0)
+    tipi = sorted((k for k in rr if not k[1]), key=lambda k: -rr[k]["n"])
+    corpo = ""
+    for k in tipi:
+        corpo += riga(k, rr[k])
+        if k[0] == "general-purpose":
+            sott = sorted((x for x in rr if x[0] == "general-purpose" and x[1]), key=lambda x: -rr[x]["n"])
+            corpo += "".join(riga(x, rr[x], True) for x in sott[:15])
+    ora = datetime.fromtimestamp(st["ora"]).strftime("%H:%M")
+    return ('<h3 style="margin:6px 0">Subagenti per tipo, ultimi 30 giorni <span class="nota">calcolato alle ' + ora + ', si ricalcola ogni 10 min</span></h3>'
+            '<table class="cons"><tr><th>Tipo</th><th>Modello più usato</th><th>Lanci</th><th>Token in medi</th><th>Token out medi</th><th>Durata media</th>'
+            '<th>Finiti ok</th><th>Errori</th><th>Esito n.d.</th><th>Rifatti (stima)</th><th>Modello locale? (suggerimento)</th></tr>' + corpo + '</table>'
+            '<p class="nota-c">Token in = input + cache scritta + cache letta. Finiti ok = esito "completed" letto nella sessione madre '
+            '(risposta dello strumento Agent o notifica di fine), in percentuale sugli esiti noti; esito n.d. = interrotto, in corso o non registrato. '
+            'Per i general-purpose, le righe &#8627; li dividono per le prime due parole della descrizione del compito. '
+            'Rifatti (stima) = nella stessa sessione, entro 30 min dalla fine, parte un altro subagente dello stesso tipo con la stessa descrizione o con parole come rifai, ripeti, correggi. '
+            'Modello locale? = suggerimento con regola fissa (almeno 5 lanci, nessun errore, rifatti fino al 10%, uscita media sotto 15 k token, compito di estrazione, conteggio o smistamento, non di giudizio o scrittura): '
+            '"da provare" si conferma solo con una prova affiancata sullo stesso compito.</p>')
+
+
 def consumi(righe, pers):
     """Peso di oggi per sessione e per famiglia (sessione + figlie + nipoti); pannello riepilogativo."""
     cs = pers.get("_consumi")
@@ -504,6 +554,30 @@ def consumi(righe, pers):
 # pannello audio: c'è solo dove è installato audio.py (non fa parte del pacchetto pubblico)
 AUDIO_LINK = ('<a href="/audio" style="color:inherit">&#9835; audio</a> '
               if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "audio.py")) else "")
+
+
+AG_JS = r"""
+(function(){/* subagenti: elenco al clic sul segno, contatore e filtro in barra (07/12/2026) */
+const p=document.createElement("div");p.id="agp";document.body.appendChild(p);
+const es=x=>String(x).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const k=x=>x>=1e6?(x/1e6).toFixed(1).replace(".",",")+" M":Math.round(x/1e3)+" k";
+const du=s=>s<60?s+" s":s<3600?Math.round(s/60)+" min":(s/3600).toFixed(1).replace(".",",")+" h";
+document.addEventListener("click",e=>{const b=e.target.closest(".agb");
+ if(!b){if(!p.contains(e.target))p.style.display="none";return;}
+ e.preventDefault();e.stopPropagation();const a=JSON.parse(b.dataset.a);
+ p.innerHTML="<b>Subagenti, ultime 24 ore</b><table><tr><th>Tipo</th><th>Modello</th><th>Cosa fa</th><th>Stato</th><th>Durata</th><th>Token in</th><th>Token out</th></tr>"+
+ a.map(x=>"<tr><td>"+es(x.t)+(x.w==="background"?" (bg)":"")+"</td><td>"+es(x.m)+"</td><td>"+es(x.c)+"</td><td>"+(x.l?"al lavoro":"fermo")+"</td><td class=n>"+du(x.d)+"</td><td class=n>"+k(x.i)+"</td><td class=n>"+k(x.o)+"</td></tr>").join("")+
+ "</table><div>token in = input + cache scritta + cache letta &middot; Esc o clic fuori per chiudere</div>";
+ const r=b.getBoundingClientRect();p.style.display="block";p.style.maxWidth=(innerWidth-16)+"px";
+ p.style.left=Math.max(8,Math.min(r.left,innerWidth-p.offsetWidth-8))+"px";p.style.top=Math.min(r.bottom+6,innerHeight-p.offsetHeight-8)+"px";},true);
+document.addEventListener("keydown",e=>{if(e.key==="Escape")p.style.display="none";});
+const vis={};document.querySelectorAll("details.t[data-ag]").forEach(d=>{vis[d.dataset.k]=+d.dataset.ag;});
+const n=Object.values(vis).reduce((s,x)=>s+x,0),sp=document.getElementById("agn");if(sp)sp.textContent=n;
+const f=document.getElementById("agf");if(f){let on=false;try{on=sessionStorage.getItem("soloag")==="1";}catch(_){}
+ const ap=()=>{document.body.classList.toggle("soloag",on);f.classList.toggle("on",on);};ap();
+ f.onclick=()=>{on=!on;try{sessionStorage.setItem("soloag",on?"1":"0");}catch(_){}ap();};}
+})();
+"""
 
 
 SAGGI_JS = r"""
@@ -712,7 +786,7 @@ body.v-min .cache{{grid-area:p;font-size:10px}} body.v-min .cache svg.tri{{width
 html.bl-v .t.appr{{animation:pv 3s ease-in-out infinite}} html.bl-g .t.risp{{animation:pg 3s ease-in-out infinite}} html.bl-g:not(.bl-v) .t.doppio{{animation:pg 3s ease-in-out infinite}} html.bl-a .t.sc::after{{animation:pa 3s ease-in-out infinite}} html.bl-p .t.ev{{animation:pp 3s ease-in-out infinite}} html.bl-v.bl-p .t.appr.ev{{animation:pv 3s ease-in-out infinite,pp 3s ease-in-out infinite}} html.bl-g.bl-p .t.risp.ev{{animation:pg 3s ease-in-out infinite,pp 3s ease-in-out infinite}}
 @media (prefers-reduced-motion:reduce){{html .t,html .t::after,.cache svg.tri{{animation:none!important}}}}
 body.v-min .t summary>.da,body.v-min .t summary>.nota-t,body.v-min .t summary>.att,body.v-min .t summary>.seg{{grid-column:2/-1;grid-row:auto;margin:1px 0 0}}
-.comm.solo>h3{{display:none}} #opzioni{{display:flex;flex-wrap:wrap;gap:8px 14px;width:100%;padding:8px 0;border-top:1px dashed var(--bd)}} #opzioni.hide{{display:none}} .tok{{margin-left:8px;color:var(--tx2);font-size:11px;white-space:nowrap}} #pcons{{width:100%;font-size:13px;color:var(--tx2)}} #pcons.hide{{display:none}} #pcons b{{color:var(--tx)}} table.cons{{border-collapse:collapse;margin:6px 0 10px;width:100%;max-width:760px}} table.cons td,table.cons th{{border-bottom:1px solid var(--bd);padding:2px 6px;text-align:left;font-weight:400}} table.cons th{{color:var(--tx);font-weight:600}} table.cons td.n{{text-align:right;white-space:nowrap}} #pcons:not(.tutte) tr.oltre{{display:none}} .tecl{{color:var(--tx2);font-size:13px}} #menu{{display:contents}} #menu.hide{{display:none}} #pcopie{{width:100%}} #pcopie.hide{{display:none}} #pcopie h2{{font-size:14px;margin:6px 0}} .avv-sc{{color:#e8b04b;font-size:13px;margin:10px 0 0}} #albsel{{width:100%;max-height:60vh;overflow:auto;border:1px solid var(--bd);border-radius:6px;padding:8px;background:var(--pan);font-size:13px;color:var(--tx2)}} #albsel.hide{{display:none}} #albsel details{{margin:2px 0}} #albsel summary{{cursor:pointer;color:var(--tx)}} #albsel label{{display:block;padding:1px 0 1px 22px}} #albsel .bar{{z-index:1;display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px;position:sticky;top:-8px;background:var(--pan);padding:4px 0}} .segn{{color:var(--tx2);font-size:13px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}} .segn input[type=color]{{width:26px;height:18px;padding:0;border:1px solid var(--bd);background:none;vertical-align:middle}} #legenda{{width:100%;padding:6px 0;border-top:1px dashed var(--bd);font-size:12px;color:var(--tx2)}} #legenda.hide{{display:none}} #legenda p{{margin:3px 0}} #legenda b{{color:var(--tx)}} .lg{{display:inline-block;width:18px;height:11px;border:2px solid var(--bd);border-radius:3px;vertical-align:middle;margin-right:4px}} .aree-nav{{display:flex;flex-wrap:wrap;gap:6px;width:100%}} .crit{{color:var(--tx2);font-size:13px}} .tarea{{margin-left:10px;font-size:11px;padding:1px 6px}}
+.comm.solo>h3{{display:none}} #opzioni{{display:flex;flex-wrap:wrap;gap:8px 14px;width:100%;padding:8px 0;border-top:1px dashed var(--bd)}} #opzioni.hide{{display:none}} .agb{{margin-left:8px;font:inherit;font-size:11px;color:var(--tx2);background:none;border:1px solid var(--bd);border-radius:3px;padding:0 5px;cursor:pointer;white-space:nowrap}} #agp{{position:fixed;z-index:50;display:none;background:var(--pan);color:var(--tx);border:1px solid var(--bd);padding:8px 10px;font-size:12px;max-height:70vh;overflow:auto}} #agp table{{border-collapse:collapse}} #agp th,#agp td{{text-align:left;padding:2px 6px;border-bottom:1px solid var(--bd);font-weight:400}} #agp th{{font-weight:600}} #agp td.n{{text-align:right;white-space:nowrap}} body.soloag details.t[data-ag="0"]{{display:none}} #agf.on{{outline:1px solid currentColor}} .tok{{margin-left:8px;color:var(--tx2);font-size:11px;white-space:nowrap}} #pcons{{width:100%;font-size:13px;color:var(--tx2)}} #pcons.hide{{display:none}} #pagt{{width:100%;font-size:13px;color:var(--tx2)}} #pagt.hide{{display:none}} #pagt tr.gp td{{color:var(--tx2);font-size:12px}} #pcons b{{color:var(--tx)}} table.cons{{border-collapse:collapse;margin:6px 0 10px;width:100%;max-width:760px}} table.cons td,table.cons th{{border-bottom:1px solid var(--bd);padding:2px 6px;text-align:left;font-weight:400}} table.cons th{{color:var(--tx);font-weight:600}} table.cons td.n{{text-align:right;white-space:nowrap}} #pcons:not(.tutte) tr.oltre{{display:none}} .tecl{{color:var(--tx2);font-size:13px}} #menu{{display:contents}} #menu.hide{{display:none}} #pcopie{{width:100%}} #pcopie.hide{{display:none}} #pcopie h2{{font-size:14px;margin:6px 0}} .avv-sc{{color:#e8b04b;font-size:13px;margin:10px 0 0}} #albsel{{width:100%;max-height:60vh;overflow:auto;border:1px solid var(--bd);border-radius:6px;padding:8px;background:var(--pan);font-size:13px;color:var(--tx2)}} #albsel.hide{{display:none}} #albsel details{{margin:2px 0}} #albsel summary{{cursor:pointer;color:var(--tx)}} #albsel label{{display:block;padding:1px 0 1px 22px}} #albsel .bar{{z-index:1;display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px;position:sticky;top:-8px;background:var(--pan);padding:4px 0}} .segn{{color:var(--tx2);font-size:13px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}} .segn input[type=color]{{width:26px;height:18px;padding:0;border:1px solid var(--bd);background:none;vertical-align:middle}} #legenda{{width:100%;padding:6px 0;border-top:1px dashed var(--bd);font-size:12px;color:var(--tx2)}} #legenda.hide{{display:none}} #legenda p{{margin:3px 0}} #legenda b{{color:var(--tx)}} .lg{{display:inline-block;width:18px;height:11px;border:2px solid var(--bd);border-radius:3px;vertical-align:middle;margin-right:4px}} .aree-nav{{display:flex;flex-wrap:wrap;gap:6px;width:100%}} .crit{{color:var(--tx2);font-size:13px}} .tarea{{margin-left:10px;font-size:11px;padding:1px 6px}}
 .ta{{font-size:10px;font-weight:600;white-space:nowrap;margin-left:8px;font-family:-apple-system,sans-serif}} .ta.appr{{color:var(--cv)}} .ta.risp{{color:var(--cg)}} .ta.guarda{{color:var(--tx2)}} .ta.fare{{color:var(--tx)}}
 .t.ev{{outline:3px solid var(--cp);outline-offset:3px}} .t.sc{{position:relative}} .t.sc{{margin:6px}} .t.sc::after{{content:'';position:absolute;inset:-7px;border:3px solid var(--ca);border-radius:10px;pointer-events:none}} .t.ev.sc{{outline-offset:11px}} :root{{--cv:#39ff14;--cg:#ffd60a;--cp:#b44dff;--ca:#2fb8ff;--cr:#c08552}}
 .t{{position:relative}} .ta.nvt{{background:#5c5953;color:#fff!important;padding:0 6px;border-radius:4px;font-weight:700}}
@@ -739,10 +813,36 @@ body.v-min .ramo::before{{top:13px}} body.v-min .ramo::after{{top:8px}}
  html.term nav button:hover,html.term .aree-nav a:hover,html.term .btn:hover,html.term .btn2:hover,html.term .t button:hover,html.term nav button.aperto,html.term nav button.on{{background:var(--acc)!important;color:var(--bg)!important;border-color:var(--acc)!important}}
  html.term nav button#agg{{color:var(--acc)!important;border-color:var(--acc)!important}}
  html.term #prompt{{color:var(--tx2);margin-right:10px;font-weight:400}}
- html.term header .k{{color:var(--acc)!important}} html.term header .k.a{{color:var(--cg)!important}} html.term #saggi-t th{{color:var(--tx2);font-weight:400;text-transform:uppercase}}</style><script>document.documentElement.classList.add("p2");{{if(localStorage.getItem("term")==="1"){{localStorage.setItem("tema","term");localStorage.removeItem("term");}}if(localStorage.getItem("tema")==="term")document.documentElement.classList.add("term");}}/* passo 2 adottato il 03/12/2026: un segnale per tessera, aree in elenco */</script></head><body class="{'' if live else 'statico'}">
+ html.term header .k{{color:var(--acc)!important}} html.term header .k.a{{color:var(--cg)!important}} html.term #saggi-t th{{color:var(--tx2);font-weight:400;text-transform:uppercase}}
+html.t2 header{{display:none;position:absolute;left:0;top:46px;z-index:6;background:var(--pan);border:1px solid var(--bd);border-radius:10px;padding:14px 16px;flex-direction:column;align-items:flex-start;gap:10px;max-width:94vw}}
+html.t2 header.ap{{display:flex}}
+html.t2 nav{{padding:6px 0;gap:6px}}
+html.t2,html.t2 body{{overflow-x:clip!important}}
+html.t2 #fa,html.t2 #men{{display:none}}
+#t2bar{{display:flex;align-items:center;gap:10px;width:100%}}
+#t2bar #aspettano{{font-size:15px;color:var(--tx);white-space:nowrap;font-weight:600}}
+#t2bar #aspettano .k{{font-size:26px;line-height:1;margin-right:4px}}
+#t2bar #aspettano.on{{outline:2px solid var(--cg);outline-offset:4px;border-radius:6px}}
+#t2bar #cerca{{flex:1;min-width:60px;max-width:420px;margin-left:auto}}
+#t2bar button{{min-width:38px;min-height:34px;font-size:16px}}
+#t2sheet{{display:none;position:absolute;right:0;top:46px;z-index:6;background:var(--pan);border:1px solid var(--bd);border-radius:10px;padding:12px;gap:8px;flex-wrap:wrap;max-width:min(560px,94vw)}}
+#t2sheet.ap{{display:flex}}
+html.t2 .aree-nav{{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}}
+html.t2 .aree-nav::-webkit-scrollbar{{display:none}}
+html.t2 .aree-nav a{{flex:none;white-space:nowrap}}
+html.t2.t2s .aree-nav{{display:none}}
+html.t2.t2s nav{{padding:2px 0}}
+html.t2.t2s #t2bar #aspettano{{font-size:13px}}
+html.t2.t2s #t2bar #aspettano .k{{font-size:17px}}
+html.t2.t2s #t2bar button,html.t2.t2s #t2bar #cerca{{min-height:26px;padding-top:2px;padding-bottom:2px}}
+@media(max-width:700px),(pointer:coarse){{html.t2 body{{padding:0 12px 48px}}
+#t2sheet{{position:fixed;left:0;right:0;top:auto;bottom:0;max-width:none;border-radius:16px 16px 0 0;padding:16px 14px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -8px 30px rgba(0,0,0,.45)}}
+#t2sheet button,#t2bar button{{min-height:44px;min-width:44px}}
+html.t2 .aree-nav a{{padding:9px 12px}}}}
+</style><script>document.documentElement.classList.add("p2");(function(){{var q=location.search;if(/[?&]t2=1/.test(q))localStorage.setItem("t2","1");if(/[?&]t2=0/.test(q))localStorage.setItem("t2","0");if(localStorage.getItem("t2")!=="0")document.documentElement.classList.add("t2");}})();window.zoomA=function(d){{var z=parseFloat(localStorage.getItem("zoom"))||1;z=d===0?1:Math.min(2.5,Math.max(0.5,Math.round((z+d)*10)/10));localStorage.setItem("zoom",z);document.documentElement.style.zoom=z;var e=document.getElementById("zv");if(e)e.textContent=Math.round(z*100)+"%";}};document.documentElement.style.zoom=parseFloat(localStorage.getItem("zoom"))||1;document.addEventListener("DOMContentLoaded",function(){{var e=document.getElementById("zv");if(e)e.textContent=Math.round((parseFloat(localStorage.getItem("zoom"))||1)*100)+"%";}});{{if(localStorage.getItem("term")==="1"){{localStorage.setItem("tema","term");localStorage.removeItem("term");}}if(localStorage.getItem("tema")==="term")document.documentElement.classList.add("term");}}/* passo 2 adottato il 03/12/2026: un segnale per tessera, aree in elenco */</script></head><body class="{'' if live else 'statico'}">
 <header><h1>&#10095; cruscotto daily</h1><span id="ora"></span><span class="per">periodo: <select id="per"><option value="6">6 ore</option><option value="12">12 ore</option><option value="24">24 ore</option><option value="48">48 ore</option><option value="72">72 ore</option><option value="168">1 settimana</option><option value="720">1 mese</option><option value="2160">3 mesi</option><option value="4320">6 mesi</option><option value="dal">dal giorno...</option></select><input type="date" id="dal" class="hide"> &middot; aggiornato {gen}</span>
 {AUDIO_LINK}<span><span class="k">{len(righe)}</span> sessioni</span><span id="aspettano" role="button" tabindex="0" style="cursor:pointer" title="mostra solo chi aspetta te (di nuovo per tutte)"><span class="k a">{tot}</span> aspettano te</span></header>
-<nav><input id="cerca" type="search" placeholder="cerca..."><button id="fa" title="nasconde le sessioni che non aspettano niente da te">&#9203; solo chi aspetta me</button><button id="solosel" title="mostra solo le sessioni della tua selezione (opzioni &rarr; scegli sessioni)">&#9745; solo le mie spuntate</button><button id="agg" title="ricarica adesso i dati delle sessioni">&#8635; aggiorna</button><button id="men" title="opzioni, legenda, copie">&#9776; menu</button><span id="menu" class="hide"><button id="opz" title="viste, ordine, raggruppamento, finestre, tema">&#9881; opzioni</button><button id="leg" title="cosa vogliono dire colori e segni">&#9432; legenda</button><button id="cons" title="token consumati nel periodo scelto, per sessione e per gruppo">&#128202; consumi</button>{'<button id="cop" title="copie dei dati sul NAS, solo da questo Mac">&#128450; copie</button>' if (pers or {}).get('_locale') else ''}</span><div id="legenda" class="hide"><p><b>Bordo della tessera</b>: <span class="lg" style="border-color:var(--cv)"></span> verde = da approvare &middot; <span class="lg" style="border-color:var(--cg)"></span> giallo = attende una tua risposta &middot; senza colore con &#9203; 2 h = ferma su un&#39;azione tua da 2 ore &middot; <span class="ta nvt">da guardare</span> = risultato nuovo non ancora aperto</p><p><b>Anelli</b>: <span class="lg" style="outline:2px solid var(--cp);outline-offset:2px"></span> viola = evidenziata da te &middot; <span class="lg" style="outline:2px solid var(--ca);outline-offset:2px"></span> azzurro = segnalata da Claude (la &#10005; la toglie)</p><p><b>Segni</b>: &#128204; fissata &middot; &#128421; finestra aperta &middot; &#9684; token del periodo (clic: radiografia) &middot; frecce = sessione avviata da quella sopra</p><p><b>In corso</b>: chi aspetta te (da più tempo in alto), poi fissate e attive nelle ultime 12 ore &middot; sotto, le aree &middot; colori, lampeggio e segnali tecnici (cache, turni) in opzioni</p></div><div id="pcons" class="hide">{pann_c}</div><div id="pcopie" class="hide">{'<section id="copie" class="chiuso" data-k="copie"><h2><span class="fr">&#9662;</span> Copie <span class="nota">riservato a questo Mac &middot; copia snella giornaliera sul NAS</span></h2><div id="copie-l" class="nota-c">clic sul titolo per vedere le copie</div></section>' if (pers or {}).get("_locale") else ''}</div><div id="opzioni" class="hide"><span class="vis">vista: <button data-v="min">&#9776; compatta</button><button data-v="med">&#9638; riepilogo</button><button data-v="full">&#9707; tutto</button></span><span class="ord">ordina: <select id="ord"><option value="u-">recenti in alto</option><option value="u+">vecchie in alto</option><option value="az">alfabetico A&rarr;Z</option><option value="man">a mano (trascinamento)</option><option value="a">in attesa prima</option></select></span><span class="crit">raggruppa per: <select id="crit" class="live"><option value="code">gruppi di Code</option><option value="cartelle">cartella di lavoro</option><option value="scelta">scelta mia</option></select> <button id="scegli" class="live" title="spunta le sessioni da mostrare nella vista scelta mia">&#9745; scegli sessioni</button></span><div id="albsel" class="hide"></div><span class="fin">finestre Claude: <select id="fmod" title="come disporle"><option value="auto">automatica</option><option value="principale">principale grande + altre</option><option value="colonne">colonne affiancate</option><option value="griglia">griglia</option></select> <button data-n="2">2</button><button data-n="3">3</button><button data-n="4">4</button><button data-n="6">6</button><button data-n="0">tutte</button> <i id="fn"></i></span><button id="nuova" class="live" title="crea un'area tua">+ area</button><button id="sopra" title="tiene il cruscotto sopra le altre finestre (solo nell'app Cruscotto Daily)">&#128204; sempre sopra</button><span class="segn">segnali: <label title="da approvare"><input type="color" data-var="--cv"> verde <input type="checkbox" data-bl="v"> lampeggia</label><label title="attende risposta"><input type="color" data-var="--cg"> giallo <input type="checkbox" data-bl="g"> lampeggia</label><label title="segnalata da Claude"><input type="color" data-var="--ca"> azzurro <input type="checkbox" data-bl="a"> lampeggia</label><label title="evidenziata da te"><input type="color" data-var="--cp"> viola <input type="checkbox" data-bl="p"> lampeggia</label><button id="ripr" title="colori e lampeggio predefiniti">ripristina predefiniti</button></span><label class="tecl" title="triangolo della cache dei prompt e striscia colorata del numero di turni"><input type="checkbox" id="tec"> mostra segnali tecnici</label><span class="tema">tema: <button data-m="scuro" title="scuro">&#9789;</button><button data-m="chiaro" title="chiaro">&#9728;</button><button data-m="sistema" title="come il sistema">&#9680;</button><button data-m="term" title="terminale">&gt;_</button></span></div><div class="aree-nav">{"".join(nav)}</div></nav>
+<nav><input id="cerca" type="search" placeholder="cerca..."><button id="fa" title="nasconde le sessioni che non aspettano niente da te">&#9203; solo chi aspetta me</button><button id="agf" title="mostra solo le sessioni con subagenti al lavoro">&#9881; <span id="agn">0</span> agenti al lavoro</button><button id="solosel" title="mostra solo le sessioni della tua selezione (opzioni &rarr; scegli sessioni)">&#9745; solo le mie spuntate</button><button id="agg" title="ricarica adesso i dati delle sessioni">&#8635; aggiorna</button><span class="zoom" title="dimensione del testo su questo dispositivo (resta salvata)"><button onclick="zoomA(-0.1)">A&minus;</button><button id="zv" onclick="zoomA(0)" title="torna al 100%">100%</button><button onclick="zoomA(0.1)">A+</button></span><button id="men" title="opzioni, legenda, copie">&#9776; menu</button><span id="menu" class="hide"><button id="opz" title="viste, ordine, raggruppamento, finestre, tema">&#9881; opzioni</button><button id="leg" title="cosa vogliono dire colori e segni">&#9432; legenda</button><button id="cons" title="token consumati nel periodo scelto, per sessione e per gruppo">&#128202; consumi</button><button id="agm" title="subagenti per tipo negli ultimi 30 giorni: lanci, token, durata, esiti">&#9881; agenti</button>{'<button id="cop" title="copie dei dati sul NAS, solo da questo Mac">&#128450; copie</button>' if (pers or {}).get('_locale') else ''}</span><div id="legenda" class="hide"><p><b>Bordo della tessera</b>: <span class="lg" style="border-color:var(--cv)"></span> verde = da approvare &middot; <span class="lg" style="border-color:var(--cg)"></span> giallo = attende una tua risposta &middot; senza colore con &#9203; 2 h = ferma su un&#39;azione tua da 2 ore &middot; <span class="ta nvt">da guardare</span> = risultato nuovo non ancora aperto</p><p><b>Anelli</b>: <span class="lg" style="outline:2px solid var(--cp);outline-offset:2px"></span> viola = evidenziata da te &middot; <span class="lg" style="outline:2px solid var(--ca);outline-offset:2px"></span> azzurro = segnalata da Claude (la &#10005; la toglie)</p><p><b>Segni</b>: &#128204; fissata &middot; &#128421; finestra aperta &middot; &#9684; token del periodo (clic: radiografia) &middot; frecce = sessione avviata da quella sopra &middot; &#9881; subagenti della sessione nelle ultime 24 ore, "al lavoro" se scritti negli ultimi 90 s (clic: elenco)</p><p><b>In corso</b>: chi aspetta te (da più tempo in alto), poi fissate e attive nelle ultime 12 ore &middot; sotto, le aree &middot; colori, lampeggio e segnali tecnici (cache, turni) in opzioni</p></div><div id="pcons" class="hide">{pann_c}</div><div id="pagt" class="hide">{pannello_agenti()}</div><div id="pcopie" class="hide">{'<section id="copie" class="chiuso" data-k="copie"><h2><span class="fr">&#9662;</span> Copie <span class="nota">riservato a questo Mac &middot; copia snella giornaliera sul NAS</span></h2><div id="copie-l" class="nota-c">clic sul titolo per vedere le copie</div></section>' if (pers or {}).get("_locale") else ''}</div><div id="opzioni" class="hide"><span class="vis">vista: <button data-v="min">&#9776; compatta</button><button data-v="med">&#9638; riepilogo</button><button data-v="full">&#9707; tutto</button></span><span class="ord">ordina: <select id="ord"><option value="u-">recenti in alto</option><option value="u+">vecchie in alto</option><option value="az">alfabetico A&rarr;Z</option><option value="man">a mano (trascinamento)</option><option value="a">in attesa prima</option></select></span><span class="crit">raggruppa per: <select id="crit" class="live"><option value="code">gruppi di Code</option><option value="cartelle">cartella di lavoro</option><option value="scelta">scelta mia</option></select> <button id="scegli" class="live" title="spunta le sessioni da mostrare nella vista scelta mia">&#9745; scegli sessioni</button></span><div id="albsel" class="hide"></div><span class="fin">finestre Claude: <select id="fmod" title="come disporle"><option value="auto">automatica</option><option value="principale">principale grande + altre</option><option value="colonne">colonne affiancate</option><option value="griglia">griglia</option></select> <button data-n="2">2</button><button data-n="3">3</button><button data-n="4">4</button><button data-n="6">6</button><button data-n="0">tutte</button> <i id="fn"></i></span><button id="nuova" class="live" title="crea un'area tua">+ area</button><button id="sopra" title="tiene il cruscotto sopra le altre finestre (solo nell'app Cruscotto Daily)">&#128204; sempre sopra</button><span class="segn">segnali: <label title="da approvare"><input type="color" data-var="--cv"> verde <input type="checkbox" data-bl="v"> lampeggia</label><label title="attende risposta"><input type="color" data-var="--cg"> giallo <input type="checkbox" data-bl="g"> lampeggia</label><label title="segnalata da Claude"><input type="color" data-var="--ca"> azzurro <input type="checkbox" data-bl="a"> lampeggia</label><label title="evidenziata da te"><input type="color" data-var="--cp"> viola <input type="checkbox" data-bl="p"> lampeggia</label><button id="ripr" title="colori e lampeggio predefiniti">ripristina predefiniti</button></span><label class="tecl" title="triangolo della cache dei prompt e striscia colorata del numero di turni"><input type="checkbox" id="tec"> mostra segnali tecnici</label><span class="tema">tema: <button data-m="scuro" title="scuro">&#9789;</button><button data-m="chiaro" title="chiaro">&#9728;</button><button data-m="sistema" title="come il sistema">&#9680;</button><button data-m="term" title="terminale">&gt;_</button></span></div><div class="aree-nav">{"".join(nav)}</div></nav>
 {"".join(blocchi)}
 <div id="avviso"></div>{RX_HTML}
 
@@ -894,6 +994,7 @@ document.addEventListener("click",e=>chiudiPannelli(e));document.addEventListene
 const tec=document.getElementById("tec");document.documentElement.classList.toggle("tec",localStorage.getItem("tec")=="1");tec.checked=localStorage.getItem("tec")=="1";
 tec.onchange=()=>{{localStorage.setItem("tec",tec.checked?"1":"0");document.documentElement.classList.toggle("tec",tec.checked);}};
 const pcn=document.getElementById("pcons");document.getElementById("cons").onclick=()=>pcn.classList.toggle("hide");
+{{const pa=document.getElementById("pagt"),ba=document.getElementById("agm");if(pa&&ba)ba.onclick=()=>pa.classList.toggle("hide");}}
 const tc=document.getElementById("tutte-c");if(tc)tc.onclick=()=>{{pcn.classList.toggle("tutte");tc.textContent=pcn.classList.contains("tutte")?"solo le prime 10":"mostra tutte";}};
 const men=document.getElementById("menu");men.classList.toggle("hide",localStorage.getItem("menu")!="1");
 document.getElementById("men").onclick=()=>{{men.classList.toggle("hide");localStorage.setItem("menu",men.classList.contains("hide")?"0":"1");}};
@@ -941,7 +1042,25 @@ if(LIVE)setInterval(()=>{{if(trasc||modifica||(document.activeElement===ce&&ce.v
 if(document.documentElement.classList.contains("term")){{
  const T={{appr:"[APPROVA]",risp:"[RISPOSTA]",nvt:"[NUOVO]"}};document.querySelectorAll(".ta").forEach(x=>{{for(const k in T)if(x.classList.contains(k))x.textContent=T[k];}});
  const h1=document.querySelector("header h1");if(h1)h1.innerHTML='<span id="prompt">~/cruscotto $</span>cruscotto daily<i style="display:inline-block;width:.6em;height:1em;background:var(--acc);vertical-align:-2px;margin-left:6px"></i>';}}
-const ORE_P={min(float(ore), 720)};{RX_JS}{SAGGI_JS if live and (pers or {}).get('_locale') else ''}</script></body></html>'''
+const ORE_P={min(float(ore), 720)};{RX_JS}{AG_JS}{SAGGI_JS if live and (pers or {}).get('_locale') else ''}</script><script>(function(){{if(!document.documentElement.classList.contains("t2"))return;
+const nav=document.querySelector("nav"),hdr=document.querySelector("header"),$=i=>document.getElementById(i);if(!nav||!hdr)return;
+const bar=document.createElement("div");bar.id="t2bar";const sh=document.createElement("div");sh.id="t2sheet";
+const st=document.createElement("button");st.id="t2st";st.textContent="◐";st.title="stato: ora, periodo, aggiornamento, saggi";
+const pi=document.createElement("button");pi.id="t2pi";pi.textContent="⋯";pi.title="filtri, zoom, opzioni, legenda, consumi, agenti";
+const asp=$("aspettano"),ce=$("cerca");if(asp)bar.appendChild(asp);if(ce)bar.appendChild(ce);bar.appendChild(st);bar.appendChild(pi);
+["agf","solosel","agg"].forEach(i=>{{const e=$(i);if(e)sh.appendChild(e);}});const z=nav.querySelector(".zoom");if(z)sh.appendChild(z);const m=$("menu");if(m){{m.classList.remove("hide");sh.appendChild(m);}}
+const nt=document.createElement("button");nt.textContent="← testata di prima";nt.title="torna alla testata precedente (anteprima)";nt.onclick=()=>{{location.search="?t2=0";}};sh.appendChild(nt);
+nav.prepend(bar);bar.after(sh);sh.after(hdr);
+const an=nav.querySelector(".aree-nav");if(an){{[...an.children].filter(a=>a.querySelector("i")).reverse().forEach(a=>an.prepend(a));}}
+const chiudi=()=>{{sh.classList.remove("ap");hdr.classList.remove("ap");}};
+pi.onclick=e=>{{e.stopPropagation();hdr.classList.remove("ap");sh.classList.toggle("ap");}};
+st.onclick=e=>{{e.stopPropagation();sh.classList.remove("ap");hdr.classList.toggle("ap");}};
+sh.addEventListener("click",e=>{{const b=e.target.closest("button");if(b&&!b.closest(".zoom"))sh.classList.remove("ap");}});
+document.addEventListener("click",e=>{{if(!e.target.closest("#t2sheet,#t2bar,header"))chiudi();}});
+document.addEventListener("keydown",e=>{{if(e.key==="Escape")chiudi();}});
+const fa=$("fa");if(fa&&asp){{const sinc=()=>asp.classList.toggle("on",fa.classList.contains("on"));new MutationObserver(sinc).observe(fa,{{attributes:true}});sinc();}}
+let r=false;addEventListener("scroll",()=>{{const y=scrollY;if(!r&&y>140){{r=true;document.documentElement.classList.add("t2s");}}else if(r&&y<30){{r=false;document.documentElement.classList.remove("t2s");}}}},{{passive:true}});
+}})();</script></body></html>'''
 
 
 def main():

@@ -21,3 +21,9 @@ Un quadro con tutte le tue sessioni: le trovi al volo, vedi quali aspettano te (
 **Togliere tutto:** `disinstalla.command`, che sposta tutto nel Cestino.
 
 **Consumi e radiografia.** Sotto ogni tessera il numero con il simbolo ◔ sono i token equivalenti consumati dalla sessione nel periodo scelto. Cliccandolo si apre di lato la radiografia della sessione: di cosa è fatto il consumo (scrittura delle risposte, rilettura del contesto, materiale nuovo, ricarica della cache), cosa ha pesato (skill, documenti letti, comandi, connettori, subagenti, pause e compattazioni), la lunghezza della conversazione nel tempo, le richieste più care e i subagenti. La spunta "con figlie e nipoti" somma le sessioni avviate da quella, con il dettaglio per sessione; il periodo si cambia in alto nel pannello (anche "tutta la sessione"). Lo stesso pannello si apre dalle righe di menu, consumi. I dati vengono dai transcript locali, senza consumare token; la divisione fra le cause del materiale nuovo è una stima in proporzione al testo entrato nel contesto. Esc o la crocetta chiudono il pannello.
+
+## La testata
+
+In alto c'è una barra sola. A sinistra il numero delle sessioni che aspettano te: toccalo per vedere solo quelle, toccalo di nuovo per rivederle tutte. Al centro il campo per cercare. A destra due pulsanti: "◐" mostra ora, periodo e stato dei Saggi; "⋯" apre il menu con aggiorna, zoom, opzioni, legenda, consumi e agenti. Sotto, la riga delle aree scorre di lato.
+
+Per ingrandire o ridurre tutto usa "A+" e "A−" nel menu: il valore resta salvato su quel dispositivo, quindi telefono e computer possono avere dimensioni diverse.

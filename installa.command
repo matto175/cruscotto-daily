@@ -24,7 +24,7 @@ PY="$("$PY" -c 'import os,sys;print(os.path.realpath(sys.executable))')"
 case "$PY" in */Cellar/*) ST="$(echo "$PY" | sed -E 's#/Cellar/([^/]+)/[^/]+/#/opt/\1/#')"; [ -x "$ST" ] && PY="$ST";; esac
 echo "Python: $PY"
 # prova di lettura dei moduli con questo Python, prima di toccare l'installazione esistente
-for f in cruscotto.py server.py cache_ia.py consumi_cr.py radiografia.py saggi.py; do
+for f in cruscotto.py server.py cache_ia.py consumi_cr.py radiografia.py saggi.py agenti.py; do
   "$PY" -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" "$QUI/$f" || { echo "Il file $f non si legge con $PY: installazione interrotta, nulla è cambiato."; exit 1; }
 done
 
@@ -32,7 +32,7 @@ done
 NUOVA="$(mktemp -d "$HOME/dai-tools/.cruscotto-nuova.XXXXXX" 2>/dev/null || { mkdir -p "$HOME/dai-tools"; mktemp -d "$HOME/dai-tools/.cruscotto-nuova.XXXXXX"; })"
 trap 'rm -rf "$NUOVA"' EXIT
 mkdir -p "$NUOVA/icona"
-for f in cruscotto.py server.py cache_ia.py consumi_cr.py radiografia.py saggi.py disponi.js apri_sessione.sh finestra.js nuova_finestra.swift avvio.swift; do cp "$QUI/$f" "$NUOVA/"; done
+for f in cruscotto.py server.py cache_ia.py consumi_cr.py radiografia.py saggi.py agenti.py disponi.js apri_sessione.sh finestra.js nuova_finestra.swift avvio.swift; do cp "$QUI/$f" "$NUOVA/"; done
 cp "$QUI/icona/"* "$NUOVA/icona/"
 chmod +x "$NUOVA/apri_sessione.sh"
 # programmi compilati: dal sorgente quando c'è il compilatore (niente binari scaricati eseguiti alla cieca)

@@ -553,6 +553,16 @@ class H(BaseHTTPRequestHandler):
             snap = {"generato_ms": int(time.time() * 1000), "sessioni": [{k: r.get(k) for k in campi} for r in righe],
                     "attese_aperte": [v for v in leggi(ATTESE, [], list) if v.get("stato") == "aperta"]}
             return self.rispondi(200, json.dumps(snap, ensure_ascii=False).encode(), "application/json")
+        if u.path == "/deck.json":  # Stream Deck (schema Codex Micro): stati e ordine "prioritarie", solo da questo Mac
+            if not locale(self.client_address[0]):
+                return self.rispondi(403, b"deck: solo da questo Mac")
+            import deck
+            pers = leggi(PERS, {}, dict)
+            righe = cruscotto.carica(48, leggi(FISSATE, [], list), pers)
+            fatti = {k: v for k, v in leggi(FATTI, {}, dict).items() if isinstance(v, (int, float))}
+            return self.rispondi(200, json.dumps({"generato_ms": int(time.time() * 1000),
+                                                  "sessioni": deck.stato(righe, pers, fatti, cruscotto.tipo_attesa)},
+                                                 ensure_ascii=False).encode(), "application/json")
         if u.path == "/saggi/ferma":  # ferma un lancio dei saggi: solo da questo Mac, solo con l'intestazione del cruscotto
             if not locale(self.client_address[0]) or self.headers.get("X-Cruscotto") != "1":
                 return self.rispondi(403, b"ferma: solo dal cruscotto su questo Mac")
@@ -638,6 +648,16 @@ class H(BaseHTTPRequestHandler):
                 pass
 
     def _post(self):
+        if self.path == "/deck/risposta":  # registro delle risposte preparate dal deck: solo da questo Mac, con intestazione
+            if not locale(self.client_address[0]) or self.headers.get("X-Cruscotto") != "1":
+                return self.rispondi(403, b"deck: solo da questo Mac")
+            import deck
+            n = int(self.headers.get("Content-Length", 0) or 0)
+            if not 0 <= n <= MAX_CORPO:
+                return self.rispondi(413, b"corpo non valido")
+            with BLOCCO:
+                voce = deck.registra_risposta(os.path.join(QUI, "deck_risposte.json"), json.loads(self.rfile.read(n) or b"{}"))
+            return self.rispondi(200, json.dumps(voce, ensure_ascii=False).encode(), "application/json")
         if self.path not in ("/ordine", "/fatto", "/fissa", "/personalizza", "/attese", "/proposte"):
             return self.rispondi(404, b"non trovato")
         if not self.ammesso(azione=True):

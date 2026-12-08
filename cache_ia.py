@@ -93,3 +93,43 @@ def scadenza(cli):
         return ris
     except Exception:
         return None, None
+
+
+_CTX = {}    # percorso -> (mtime, (token, modello))
+
+
+def contesto(cli):
+    """Token di contesto dell'ultima risposta del modello (input + cache letta + cache scritta) e modello.
+    Dice quanto è piena la finestra: confrontato con la soglia di compattazione automatica. (None, "") se ignoto."""
+    p = _trova(cli) if cli and "/" not in cli else None
+    if not p:
+        return None, ""
+    try:
+        mt = os.path.getmtime(p)
+        if _CTX.get(p, (None,))[0] == mt:
+            return _CTX[p][1]
+        with open(p, "rb") as f:
+            f.seek(0, 2)
+            n = f.tell()
+            f.seek(max(0, n - 400_000))
+            righe = f.read().decode("utf-8", "replace").splitlines()
+        ris = (None, "")
+        for r in reversed(righe):
+            if '"usage"' not in r:
+                continue
+            try:
+                d = json.loads(r)
+            except Exception:
+                continue
+            if not isinstance(d, dict) or d.get("type") != "assistant" or d.get("isSidechain"):
+                continue
+            m = d.get("message") or {}
+            u = m.get("usage") or {}
+            tot = sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+            if tot:
+                ris = (tot, str(m.get("model") or ""))
+                break
+        _CTX[p] = (mt, ris)
+        return ris
+    except Exception:
+        return None, ""

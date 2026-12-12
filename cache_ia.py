@@ -28,12 +28,13 @@ def _trova(cli):
     return hit[0] if hit else None
 
 
+_PROG_T = {}  # quando è stato letto l'ultimo valore (serve solo per i vuoti)
 _PROG = {}   # cliSessionId -> nome del progetto (Progetti beta di claude.ai)
 
 
 def progetto(cli):
     """Nome del progetto di una sessione nata da un thread dei Progetti: lo si legge una volta dal transcript."""
-    if cli in _PROG:
+    if cli in _PROG and (_PROG[cli] or time.time() - _PROG_T.get(cli, 0) < 300):  # il vuoto vale 5 minuti, poi si rilegge
         return _PROG[cli]
     p = _trova(cli)
     nome = ""
@@ -44,7 +45,9 @@ def progetto(cli):
             nome = m.group(1) if m else ""
         except OSError:
             return ""
-    _PROG[cli] = nome
+    if p:  # transcript non ancora presente: non si memorizza il vuoto, si riprova al prossimo giro
+        _PROG[cli] = nome
+        _PROG_T[cli] = time.time()
     return nome
 
 

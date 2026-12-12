@@ -43,6 +43,11 @@ presente con gli Strumenti da riga di comando: `xcode-select --install`). Con il
 - Indirizzo: http://127.0.0.1:8765. Da altri dispositivi solo se la loro rete è in `reti.txt`; da lì si può consultare,
   segnare "fatto" e fissare, e la radiografia mostra solo i totali.
 
+- **In corso**: chi aspetta te c'è sempre, in cima e uno per uno (anche una sessione figlia), da chi aspetta da più tempo; il contatore in alto conta le stesse tessere. L'ordinamento scelto non scompone questa fascia.
+- **Salvataggi**: se il cruscotto non risponde la pagina lo dice (riquadro in basso) e una nota non salvata resta in modifica; la pagina non si ricarica mentre scegli le sessioni o un salvataggio è in corso.
+- **Apri**: un'apertura alla volta; se due sessioni hanno lo stesso titolo si apre per identificativo; un'apertura non riuscita viene segnalata.
+- **Pannelli lunghi** (consumi, agenti): scorrono dentro lo schermo a ogni zoom.
+
 ## File di configurazione (in `~/dai-tools/cruscotto/`)
 - `reti.txt`: reti ammesse oltre al Mac. Vuoto = solo il Mac.
 - `aree.txt`: quali cartelle di lavoro vanno in quale area (cantiere, progetto, amministrazione, ai, casa).

@@ -81,6 +81,16 @@ def reti():
 
 
 # poteri dei dispositivi remoti (telefono via VPN): consultazione + fatto e fissa
+APRI = threading.Lock()
+
+
+class _Tutte:  # "fissate" che contiene ogni id: carica() restituisce anche vecchie e archiviate
+    def __contains__(self, x):
+        return True
+
+
+TUTTE = _Tutte()
+ORE_PAGINA = [48.0]  # periodo dell'ultima pagina servita a questo Mac: /deck.json usa lo stesso
 REMOTO_AMMESSE = ("/fatto", "/fissa")  # dal telefono: come scritto nel manuale, solo fatto e fissa
 
 
@@ -455,7 +465,7 @@ class H(BaseHTTPRequestHandler):
     def _get(self):
         u = urlparse(self.path)
         q = parse_qs(u.query)
-        azione = u.path in ("/disponi", "/apri", "/copie/apri", "/copie/ora", "/saggi/ferma", "/audio/imposta", "/audio/preset") or (u.path == "/sopra" and "on" in q)
+        azione = u.path in ("/disponi", "/apri", "/copie/apri", "/copie/ora", "/saggi/ferma", "/audio/imposta", "/audio/preset", "/anello/autorizza", "/anello/revoca") or (u.path == "/sopra" and "on" in q)
         if not self.ammesso(azione):
             return
         if u.path == "/disponi":
@@ -474,8 +484,33 @@ class H(BaseHTTPRequestHandler):
                 return self.rispondi(400, b"id non valido")
             try:
                 modo = "nuova" if q.get("m", [""])[0] == "nuova" else "qui"
-                r = subprocess.run([os.path.join(QUI, "apri_sessione.sh"), sid, tit, modo], capture_output=True, text=True, timeout=30)
-                return self.rispondi(200, r.stdout.strip().encode())
+                # titolo portato da più sessioni: la finestra non si può attribuire, si apre per ID (titolo vuoto allo script)
+                if tit and any(r.get("titolo") == tit and r.get("id") != sid for r in cruscotto.carica(24 * 366 * 5, TUTTE, {})):  # TUTTE: anche le archiviate possono avere una finestra aperta
+                    if modo == "nuova":
+                        return self.rispondi(409, "nuova finestra non aperta: più sessioni hanno questo titolo, usa apri".encode())
+                    tit = ""
+                if not APRI.acquire(timeout=10):  # un'apertura alla volta; l'attesa è breve, così chi chiede non scade prima dell'esito
+                    return self.rispondi(503, "apertura non riuscita: un'altra apertura è in corso, riprova".encode())
+                try:
+                    try:
+                        r = subprocess.run([os.path.join(QUI, "apri_sessione.sh"), sid, tit, modo], capture_output=True, text=True, timeout=30)
+                    except subprocess.TimeoutExpired:
+                        segno = os.path.join(QUI, "sopra.ripristina")
+                        if os.path.exists(segno):  # lo script era nel tentativo con "sempre sopra" abbassato: lo si rimette
+                            try:
+                                with open(os.path.join(QUI, "sopra.txt"), "w") as f:
+                                    f.write("1")
+                                os.remove(segno)
+                            except OSError:
+                                pass
+                        return self.rispondi(504, b"tempo scaduto")
+                finally:
+                    APRI.release()
+                esito = r.stdout.strip()
+                if r.returncode != 0 or not esito:
+                    log("apri_sessione.sh rc=%s %s" % (r.returncode, r.stderr.strip()[-300:]))
+                    return self.rispondi(502, ("apertura non riuscita" + (": " + esito if esito else "")).encode())
+                return self.rispondi(200, esito.encode())
             except subprocess.TimeoutExpired:
                 return self.rispondi(504, b"tempo scaduto")
         if u.path == "/sopra":  # ?on=1|0 imposta, senza parametro legge; la finestra propria lo applica entro 1 s
@@ -502,8 +537,10 @@ class H(BaseHTTPRequestHandler):
             nome = q.get("f", [""])[0]
             tipo = q.get("tipo", ["giornaliere"])[0]
             p = os.path.join(COPIE, tipo, nome) if tipo in ("giornaliere", "settimanali") and re.match(r"^[\w.-]+\.json$", nome) else COPIE
-            subprocess.run(["open", "-R", p] if p != COPIE else ["open", COPIE], timeout=10)
-            return self.rispondi(204)
+            if not os.path.exists(p):
+                return self.rispondi(404, "copia non trovata: forse è stata spostata".encode())
+            rc = subprocess.run(["open", "-R", p] if p != COPIE else ["open", COPIE], timeout=10).returncode
+            return self.rispondi(204) if rc == 0 else self.rispondi(502, b"il Finder non ha aperto la cartella")
         if u.path == "/chi" and locale(self.client_address[0]):  # l'installatore controlla di parlare con questa installazione
             return self.rispondi(200, QUI.encode())
         if u.path == "/versione":  # cambia quando cambiano i file del cruscotto: la pagina si ricarica da sola
@@ -545,7 +582,7 @@ class H(BaseHTTPRequestHandler):
                                      leggi(FISSATE, [], list), leggi(PERS, {}, dict))
             fatti = {k: v for k, v in leggi(FATTI, {}, dict).items() if isinstance(v, (int, float))}
             for r in righe:  # stesso "fatto" della pagina: la Daily vede ciò che vede l'utente
-                r["fatto"] = r["id"] in fatti and r["ult"] <= fatti[r["id"]]
+                r["fatto"] = r["id"] in fatti and int(r["ult"]) <= fatti[r["id"]]  # stesso confronto di pagina e deck
                 r["attesa_app"] = r["attesa"]
                 if r["fatto"]:
                     r["attesa"] = False
@@ -556,9 +593,18 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/deck.json":  # Stream Deck (schema Codex Micro): stati e ordine "prioritarie", solo da questo Mac
             if not locale(self.client_address[0]):
                 return self.rispondi(403, b"deck: solo da questo Mac")
-            import deck
+            try:
+                import deck
+            except ImportError:
+                return self.rispondi(404, b"modulo Stream Deck non installato su questo Mac")
             pers = leggi(PERS, {}, dict)
-            righe = cruscotto.carica(48, leggi(FISSATE, [], list), pers)
+            # stesso insieme della pagina: stesso periodo dell'ultima pagina servita a questo Mac, stessa "scelta mia"
+            fx = [x for x in leggi(FISSATE, [], list) if isinstance(x, str)]
+            scelta = pers.get("criterio") == "scelta"
+            sc = [x for x in (pers.get("scelte") or []) if isinstance(x, str)]
+            righe = cruscotto.carica(max(ORE_PAGINA[0], 12), fx + (sc if scelta else []), pers)
+            if scelta:
+                righe = [r for r in righe if r["id"] in set(sc)]
             fatti = {k: v for k, v in leggi(FATTI, {}, dict).items() if isinstance(v, (int, float))}
             return self.rispondi(200, json.dumps({"generato_ms": int(time.time() * 1000),
                                                   "sessioni": deck.stato(righe, pers, fatti, cruscotto.tipo_attesa)},
@@ -589,6 +635,26 @@ class H(BaseHTTPRequestHandler):
             except Exception:
                 nomi = []
             return self.rispondi(200, json.dumps(nomi).encode(), "application/json")
+        if u.path in ("/anello", "/anello.json", "/anello/autorizza", "/anello/revoca", "/anello/progetti"):  # pannello Anello (anello.py)
+            try:
+                import anello
+            except ImportError:
+                return self.rispondi(404, b"pannello Anello non installato su questo Mac")
+            if not locale(self.client_address[0]):  # vista amministrativa: progetti, permessi e registro solo da questo Mac
+                return self.rispondi(403, b"Anello: solo da questo Mac")
+            if u.path == "/anello":
+                return self.rispondi(200, anello.pagina().encode(), "text/html; charset=utf-8")
+            if u.path == "/anello.json":
+                return self.rispondi(200, anello.stato_json().encode(), "application/json")
+            v = lambda k: q.get(k, [""])[0][:300]
+            if u.path == "/anello/progetti":
+                ok, t = anello.progetti_json(v("s"))
+                return self.rispondi(200 if ok else 400, t.encode(), "application/json" if ok else "text/plain; charset=utf-8")
+            if u.path == "/anello/autorizza" and len(q.get("x", [""])[0]) > 6000:  # mai troncare: la selezione autorizzata deve essere quella dell'anteprima
+                return self.rispondi(400, "selezione troppo lunga: autorizza in più volte".encode())
+            ok, msg = (anello.autorizza(v("l"), v("s"), v("p"), v("g"), q.get("x", [""])[0]) if u.path == "/anello/autorizza"
+                       else anello.revoca(v("id")))
+            return self.rispondi(200 if ok else 400, (msg or "fatto").encode())
         if u.path in ("/audio", "/audio.json", "/audio/imposta", "/audio/preset"):  # pannello audio (audio.py)
             try:
                 import audio
@@ -611,6 +677,8 @@ class H(BaseHTTPRequestHandler):
             ore = min(max(ore, 1), 24 * 366)
         except ValueError:
             ore = 48.0
+        if locale(self.client_address[0]) and self.headers.get("X-Sfondo") != "1":  # i controlli periodici delle schede in sottofondo non contano
+            ORE_PAGINA[0] = ore  # il deck segue il periodo dell'ultima pagina vista su questo Mac
         fx = leggi(FISSATE, [], list)
         pers = leggi(PERS, {}, dict)
         if "visti_da" not in pers:
@@ -649,14 +717,28 @@ class H(BaseHTTPRequestHandler):
 
     def _post(self):
         if self.path == "/deck/risposta":  # registro delle risposte preparate dal deck: solo da questo Mac, con intestazione
-            if not locale(self.client_address[0]) or self.headers.get("X-Cruscotto") != "1":
+            if not locale(self.client_address[0]):
                 return self.rispondi(403, b"deck: solo da questo Mac")
-            import deck
-            n = int(self.headers.get("Content-Length", 0) or 0)
+            if not self.ammesso(azione=True):  # stessi controlli degli altri POST (Host, Origin, intestazione)
+                return
+            try:
+                import deck
+            except ImportError:
+                return self.rispondi(404, b"modulo Stream Deck non installato su questo Mac")
+            try:
+                n = int(self.headers.get("Content-Length", 0) or 0)
+            except ValueError:
+                n = -1
             if not 0 <= n <= MAX_CORPO:
                 return self.rispondi(413, b"corpo non valido")
+            try:  # corpo letto e controllato prima del blocco: una trasmissione lenta non ferma "fissa" e "fatto"
+                dati = json.loads(self.rfile.read(n) or b"{}")
+                if not isinstance(dati, dict) or not ID_OK.match(str(dati.get("id", ""))):
+                    raise ValueError("id")
+            except (ValueError, TypeError):
+                return self.rispondi(400, b"dati non validi")
             with BLOCCO:
-                voce = deck.registra_risposta(os.path.join(QUI, "deck_risposte.json"), json.loads(self.rfile.read(n) or b"{}"))
+                voce = deck.registra_risposta(os.path.join(QUI, "deck_risposte.json"), dati)
             return self.rispondi(200, json.dumps(voce, ensure_ascii=False).encode(), "application/json")
         if self.path not in ("/ordine", "/fatto", "/fissa", "/personalizza", "/attese", "/proposte"):
             return self.rispondi(404, b"non trovato")

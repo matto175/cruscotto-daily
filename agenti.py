@@ -79,6 +79,8 @@ def indice():
                         meta = json.load(fh)
                 except (OSError, ValueError):
                     meta = {}
+                if not isinstance(meta, dict):  # file valido ma non un oggetto (es. null): valori di ripiego
+                    meta = {}
                 d.update(tipo=str(meta.get("agentType") or "n.d."), cosa=str(meta.get("description") or ""),
                          modello=d.get("mod_r") or str(meta.get("model") or "n.d."), modo=str(meta.get("requestShape") or ""))
                 _CACHE[f] = c = (chiave, d)
@@ -163,6 +165,8 @@ def calcola():
                 with open(f[:-6] + ".meta.json", encoding="utf-8") as fh:
                     meta = json.load(fh)
             except (OSError, ValueError):
+                meta = {}
+            if not isinstance(meta, dict):
                 meta = {}
             d.update(tipo=str(meta.get("agentType") or "n.d."), cosa=str(meta.get("description") or ""),
                      modello=d.get("mod_r") or str(meta.get("model") or "n.d."), modo=str(meta.get("requestShape") or ""))

@@ -919,8 +919,8 @@ if(sd){{sel.value="dal";dal.classList.remove("hide");dal.value=sd;}}else if(pr.i
 sel.onchange=()=>{{if(sel.value=="dal"){{dal.classList.remove("hide");dal.showPicker&&dal.showPicker();}}else{{localStorage.removeItem("dal");localStorage.setItem("ore",sel.value);vaiOre(Number(sel.value));}}}};
 dal.onchange=()=>{{if(dal.value){{localStorage.setItem("dal",dal.value);vaiOre(oreDal(dal.value));}}}};}})();
 function sopra(v){{const b=document.getElementById("sopra");if(b)b.classList.toggle("on",v=="1");}}
-if(LIVE)fetch("/sopra").then(r=>r.text()).then(sopra).catch(()=>{{}});
-document.getElementById("sopra").onclick=e=>{{const b=e.currentTarget;act("/sopra?on="+(b.classList.contains("on")?"0":"1")).then(r=>r.text()).then(sopra);}};
+if(LIVE)fetch("/sopra").then(r=>r.ok?r.text().then(sopra):null).catch(()=>{{}});
+document.getElementById("sopra").onclick=e=>{{const b=e.currentTarget;act("/sopra?on="+(b.classList.contains("on")?"0":"1")).then(r=>r.ok?r.text().then(sopra):avvisa(r.status==403?"non consentito da questo dispositivo":"non riuscito")).catch(()=>avvisa("il cruscotto non risponde"));}};
 const GG=["domenica","lunedì","martedì","mercoledì","giovedì","venerdì","sabato"];function orologio(){{const d=new Date(),p=n=>String(n).padStart(2,"0");
 document.getElementById("ora").innerHTML=p(d.getHours())+":"+p(d.getMinutes())+"<small>"+GG[d.getDay()]+" "+p(d.getDate())+"/"+p(d.getMonth()+1)+"/"+d.getFullYear()+"</small>";}}orologio();setInterval(orologio,15000);
 document.querySelectorAll(".t,.fam").forEach((t,i)=>t.dataset.i=i);
@@ -967,13 +967,13 @@ fa.classList.toggle("on",localStorage.getItem("soloq")=="1");ce.value=sessionSto
 fa.onclick=()=>{{fa.classList.toggle("on");filtra();}};ce.oninput=filtra;
 function vista(v){{document.body.classList.remove("v-min","v-med","v-full");document.body.classList.add("v-"+v);
 document.querySelectorAll(".vis button").forEach(b=>b.classList.toggle("on",b.dataset.v==v));
-document.querySelectorAll(".t").forEach(t=>{{const o=(v=="full");if(t.open!==o){{t.dataset.auto="1";t.open=o;}}}});localStorage.setItem("vista",v);}}
+document.querySelectorAll(".t").forEach(t=>t.open=(v=="full"));localStorage.setItem("vista",v);}}
 document.querySelectorAll(".vis button").forEach(b=>b.onclick=()=>vista(b.dataset.v));vista(localStorage.getItem("vista")||"med");
 // tessere aperte: si riaprono dopo l'aggiornamento automatico
 const aperte=new Set(JSON.parse(sessionStorage.getItem("aperte")||"[]"));
 function visto(t){{if(!LIVE||!LOC||!t||!t.classList.contains("nv"))return;post("/personalizza",{{tipo:"visto",id:t.dataset.k,u:+t.dataset.u}}).then(()=>{{document.querySelectorAll('.t[data-k="'+t.dataset.k+'"]').forEach(x=>{{x.classList.remove("nv");x.querySelectorAll(".ta.nvt").forEach(s=>s.remove());}});}}).catch(()=>{{}});}}
-document.querySelectorAll(".t").forEach(t=>{{t.addEventListener("toggle",()=>{{if(t.dataset.auto){{delete t.dataset.auto;return;}}if(t.open)visto(t);}});}});
-document.addEventListener("click",e=>{{const a=e.target.closest("a.apri");if(a)visto(a.closest(".t"));}},true);
+document.querySelectorAll(".t").forEach(t=>{{const su=t.querySelector("summary");if(su)su.addEventListener("click",e=>{{if(!t.open&&!e.target.closest("button,a,input"))visto(t);}});}});
+
 document.querySelectorAll(".t").forEach(t=>{{if(aperte.has(t.dataset.k))t.open=true;t.addEventListener("toggle",()=>{{if(document.body.classList.contains("v-full"))return;t.open?aperte.add(t.dataset.k):aperte.delete(t.dataset.k);sessionStorage.setItem("aperte",JSON.stringify([...aperte]));}});}});
 filtra();
 // --- chiudi / apri gruppi (clic sul titolo) ---
@@ -985,7 +985,8 @@ el.classList.toggle("chiuso");el.classList.contains("chiuso")?chiusi.add(chiaveG
 // --- rinomina e note (in linea: la finestra dell'app non mostra i riquadri di dialogo) ---
 let modifica=false;
 function inLinea(el,valore,salvaFn){{modifica=true;el.contentEditable="true";el.textContent=valore;el.focus();document.getSelection().selectAllChildren(el);
-let finito=false;const fine=ok=>{{if(finito)return;finito=true;const kd=el.onkeydown,bl=el.onblur;el.contentEditable="false";modifica=false;el.onkeydown=el.onblur=null;if(ok)salvaFn(el.textContent.trim()).then(()=>location.reload(),()=>{{finito=false;modifica=true;el.contentEditable="true";el.onkeydown=kd;el.onblur=null;el.focus();avvisa("non salvato: il testo resta in modifica, premi Invio per riprovare o Esc per annullare");}});else location.reload();}};
+let finito=false;const fine=ok=>{{if(finito)return;finito=true;const kd=el.onkeydown,bl=el.onblur;el.contentEditable="false";modifica=false;el.onkeydown=el.onblur=null;if(ok&&el.textContent.trim().length>500){{finito=false;modifica=true;el.contentEditable="true";el.onkeydown=kd;el.focus();avvisa("testo di "+el.textContent.trim().length+" caratteri: il massimo è 500, accorcialo");return;}}
+if(ok){{modifica=true;salvaFn(el.textContent.trim()).then(()=>location.reload(),()=>{{finito=false;modifica=true;el.contentEditable="true";el.onkeydown=kd;el.onblur=null;el.focus();avvisa("non salvato: il testo resta in modifica, premi Invio per riprovare o Esc per annullare");}});}}else location.reload();}};
 el.onkeydown=e=>{{if(e.key=="Enter"){{e.preventDefault();fine(true);}}if(e.key=="Escape"){{e.preventDefault();fine(false);}}}};el.onblur=()=>fine(true);}}
 document.querySelectorAll("button.ed[data-chiave]").forEach(b=>b.onclick=e=>{{e.stopPropagation();const t=b.parentNode.querySelector(".tit");inLinea(t,t.textContent,v=>post("/personalizza",{{tipo:"nome",chiave:b.dataset.chiave,valore:v}}));}});
 document.querySelectorAll("button.ed[data-nota]").forEach(b=>b.onclick=e=>{{e.stopPropagation();if(modifica)return;const c=b.closest(".comm");let p=c.querySelector(".nota-c");if(!p){{p=document.createElement("p");p.className="nota-c";c.querySelector("h3").after(p);}}
@@ -1000,7 +1001,7 @@ document.querySelectorAll(".tarea").forEach(b=>b.onclick=e=>{{e.preventDefault()
 document.querySelectorAll(".fin button").forEach(b=>b.onclick=()=>act("/disponi?n="+b.dataset.n+"&m="+document.getElementById("fmod").value).then(r=>r.json()).then(j=>{{
 document.getElementById("fn").textContent=j.errore?("errore: "+j.errore):(j.disposte+" di "+j.finestre+" aperte"+(j.griglia?" · griglia "+j.griglia:"")+(j.disposte<j.finestre?" (le altre non entrano)":""));}}).catch(()=>{{document.getElementById("fn").textContent="servizio non raggiungibile";}}));
 document.querySelectorAll("a.apri").forEach(a=>a.onclick=e=>{{if(!LIVE)return;e.preventDefault();const av=document.getElementById("avviso");av.innerHTML="apro la sessione...";av.classList.add("on");
-act("/apri?id="+encodeURIComponent(a.dataset.id)+"&t="+encodeURIComponent(a.dataset.t)+"&m="+(a.dataset.m||"qui")).then(r=>r.text()).then(m=>{{av.textContent=m||"fatto";setTimeout(()=>av.classList.remove("on"),5000);}}).catch(()=>{{av.textContent="servizio non raggiungibile";}});}});
+act("/apri?id="+encodeURIComponent(a.dataset.id)+"&t="+encodeURIComponent(a.dataset.t)+"&m="+(a.dataset.m||"qui")).then(r=>r.text().then(m=>{{av.textContent=m||(r.ok?"fatto":"non aperta");if(r.ok)visto(a.closest(".t"));setTimeout(()=>av.classList.remove("on"),r.ok?5000:9000);}})).catch(()=>{{av.textContent="servizio non raggiungibile";}});}});
 document.querySelectorAll("button.fx").forEach(b=>b.onclick=e=>{{e.preventDefault();post("/fissa",{{id:b.dataset.id,on:b.dataset.on=="1"}}).then(()=>location.reload());}});
 if(LIVE)fetch("/finestre").then(r=>r.json()).then(nomi=>{{if(!Array.isArray(nomi))return;document.querySelectorAll("a.btn.apri").forEach(a=>{{
 const t=a.closest(".t"),c=nomi.includes(a.dataset.t);t.classList.toggle("win",c);a.innerHTML=c?"&#8599; porta avanti":"&#8599; apri";}});}}).catch(()=>{{}});
@@ -1055,12 +1056,12 @@ const cb=document.getElementById("cop"),pc=document.getElementById("pcopie");if(
 const alb=document.getElementById("albsel");
 document.getElementById("scegli").onclick=()=>{{if(!alb.classList.contains("hide")){{alb.classList.add("hide");return;}}
 const oreSel=localStorage.getItem("oreSel")||"72";window.ALB_CARICA=true;
-fetch("/elenco.json?ore="+oreSel).finally(()=>{{window.ALB_CARICA=false;}}).then(r=>r.json()).then(el=>{{const sc=new Set(window.SC_LAV||SCELTE);alb.textContent="";
+fetch("/elenco.json?ore="+oreSel).then(r=>r.json()).catch(e=>{{window.ALB_CARICA=false;avvisa("elenco non caricato: riprova");throw e;}}).then(el=>{{const sc=new Set(window.SC_LAV||SCELTE);alb.textContent="";
 const bar=document.createElement("div");bar.className="bar";const q=document.createElement("input");q.type="search";q.placeholder="filtra...";
 const sv=document.createElement("button");sv.textContent="salva selezione";const nn=document.createElement("button");nn.textContent="togli tutte";
 const pr=document.createElement("select");[["24","24 ore"],["72","72 ore"],["168","1 settimana"],["360","15 giorni"],["720","1 mese"]].forEach(([v,t])=>{{const o=document.createElement("option");o.value=v;o.textContent="attive nelle ultime "+t;pr.append(o);}});pr.value=oreSel;
 pr.onchange=()=>{{alb.querySelectorAll("label input").forEach(x=>x.checked?sc.add(x.value):sc.delete(x.value));window.SC_LAV=[...sc];localStorage.setItem("oreSel",pr.value);alb.classList.add("hide");document.getElementById("scegli").click();}};
-bar.append(pr,q,sv,nn);alb.append(bar);const gr={{}};
+bar.append(pr,q,sv,nn);alb.append(bar);const gr=Object.create(null);
 el.sort((a,b)=>b.u-a.u).forEach(s=>{{(gr[s.g||"Non assegnate"]=gr[s.g||"Non assegnate"]||[]).push(s);}});
 Object.keys(gr).sort((a,b)=>a=="Non assegnate"?1:b=="Non assegnate"?-1:a.localeCompare(b)).forEach(g=>{{
 const d=document.createElement("details");const su=document.createElement("summary");const ga=document.createElement("input");ga.type="checkbox";
@@ -1074,7 +1075,7 @@ q.oninput=()=>{{const t=q.value.toLowerCase();alb.querySelectorAll("label").forE
 nn.onclick=()=>{{sc.clear();alb.querySelectorAll("label input").forEach(x=>x.checked=false);}};
 sv.onclick=()=>{{alb.querySelectorAll("label input").forEach(x=>x.checked?sc.add(x.value):sc.delete(x.value));const v=[...sc];  // anche le spunte fatte con un periodo più ampio
 post("/personalizza",{{tipo:"scelte",valore:v}}).then(()=>location.reload());}};
-alb.classList.remove("hide");}});}};
+alb.classList.remove("hide");window.ALB_CARICA=false;}}).catch(()=>{{window.ALB_CARICA=false;}});}};
 const ss=document.getElementById("solosel");ss.classList.toggle("on",CRIT=="scelta");if(!LOC)ss.style.display="none";
 ss.onclick=()=>{{let v;if(CRIT=="scelta"){{v=localStorage.getItem("critPrima")||"code";}}else{{localStorage.setItem("critPrima",CRIT);v="scelta";}}post("/personalizza",{{tipo:"criterio",valore:v}}).then(()=>location.reload());}};
 const crit=document.getElementById("crit");crit.value=CRIT;crit.onchange=()=>post("/personalizza",{{tipo:"criterio",valore:crit.value}}).then(()=>location.reload());

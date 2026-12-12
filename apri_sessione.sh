@@ -8,6 +8,7 @@ esito=$(osascript -l JavaScript - "$TITOLO" <<'A' 2>/dev/null
 ObjC.import('AppKit');
 function run(argv) {
   const t = argv[0], p = Application('System Events').processes.byName('Claude');
+  if (!t) return 'link';  // senza titolo (omonimie): mai cercare una finestra, si apre per ID
   const ww = p.windows().filter(x => { try { return x.name() === t; } catch (e) { return false; } });
   if (ww.length !== 1) return 'link';  // nessuna o più finestre con lo stesso titolo: si apre per ID, non si indovina
   const w = ww[0];

@@ -238,7 +238,10 @@ def attese_aggiorna(lista, d):
 
 
 def pers_aggiorna(p, d):
-    tipo, val = d.get("tipo"), str(d.get("valore") or "").strip()[:500]
+    tipo, val = d.get("tipo"), str(d.get("valore") or "").strip()
+    if tipo in ("nome", "nota") and len(val) > 500:  # mai troncare in silenzio: la pagina tiene il testo in modifica
+        raise ValueError("testo oltre 500 caratteri")
+    val = val[:500]
     for k in ("nomi", "note", "sposta"):
         p.setdefault(k, {})
     p.setdefault("aree", [])
@@ -485,7 +488,16 @@ class H(BaseHTTPRequestHandler):
             try:
                 modo = "nuova" if q.get("m", [""])[0] == "nuova" else "qui"
                 # titolo portato da più sessioni: la finestra non si può attribuire, si apre per ID (titolo vuoto allo script)
-                if tit and any(r.get("titolo") == tit and r.get("id") != sid for r in cruscotto.carica(24 * 366 * 5, TUTTE, {})):  # TUTTE: anche le archiviate possono avere una finestra aperta
+                # tempo totale limitato (8 s elenco + 10 s turno + 30 s script): chi chiede aspetta 50 s e non scade prima dell'esito
+                omo = [None]
+
+                def _omonime():
+                    omo[0] = any(r.get("titolo") == tit and r.get("id") != sid for r in cruscotto.carica(24 * 366 * 5, TUTTE, {}))  # TUTTE: anche le archiviate
+                if tit:
+                    th = threading.Thread(target=_omonime, daemon=True)
+                    th.start()
+                    th.join(8)
+                if tit and omo[0] is not False:  # omonimia, oppure elenco non letto in tempo: nel dubbio si apre per ID
                     if modo == "nuova":
                         return self.rispondi(409, "nuova finestra non aperta: più sessioni hanno questo titolo, usa apri".encode())
                     tit = ""
@@ -507,9 +519,9 @@ class H(BaseHTTPRequestHandler):
                 finally:
                     APRI.release()
                 esito = r.stdout.strip()
-                if r.returncode != 0 or not esito:
+                if r.returncode != 0 or not esito or esito.startswith(("nuova finestra non", "apertura non riuscita")):
                     log("apri_sessione.sh rc=%s %s" % (r.returncode, r.stderr.strip()[-300:]))
-                    return self.rispondi(502, ("apertura non riuscita" + (": " + esito if esito else "")).encode())
+                    return self.rispondi(502, (esito if esito.startswith("nuova finestra non") else "apertura non riuscita" + (": " + esito if esito else "")).encode())
                 return self.rispondi(200, esito.encode())
             except subprocess.TimeoutExpired:
                 return self.rispondi(504, b"tempo scaduto")

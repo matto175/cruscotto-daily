@@ -10,7 +10,7 @@ Telefono e altre reti di reti.txt: consultazione più /fatto e /fissa; le altre 
 Sicurezza: reti ammesse (127.x e reti.txt), Host ammesso (contro il DNS rebinding), intestazione X-Cruscotto
 sulle azioni (una pagina web di un altro sito non può aggiungerla senza un permesso CORS, che qui non si dà).
 """
-import glob, ipaddress, json, math, os, re, subprocess, sys, threading, time, traceback, uuid
+import glob, ipaddress, json, math, os, re, socket, subprocess, sys, threading, time, traceback, uuid
 
 
 def termine_ok(v, ora):
@@ -265,6 +265,10 @@ def pers_aggiorna(p, d):
             p["note"][ch] = val
         else:
             p["note"].pop(ch, None)
+    elif tipo == "ordine":  # ordine scelto nella pagina: lo segue anche lo Stream Deck
+        if val not in ("u-", "u+", "az", "man", "a"):
+            raise ValueError("ordine")
+        p["ordine_vista"] = val
     elif tipo == "criterio":  # come raggruppare: gruppi di Code o cartelle
         if val not in ("code", "cartelle", "scelta"):
             raise ValueError("criterio")
@@ -628,6 +632,24 @@ class H(BaseHTTPRequestHandler):
             pid = q.get("pid", [""])[0]
             esito = saggi.ferma(pid) if pid.isdigit() else None
             return self.rispondi(200 if esito else 404, (esito or "nessun saggio al lavoro con questo numero").encode())
+        if u.path == "/modelli.json" and cruscotto.MODELLI:  # pannello Modelli della pagina Saggi
+            if not locale(self.client_address[0]):
+                return self.rispondi(403, b"modelli: solo da questo Mac")
+            import modelli
+            return self.rispondi(200, json.dumps(modelli.stato(), ensure_ascii=False).encode(), "application/json")
+        if u.path == "/manuale.html":  # manualetto delle skill (file rigenerato da manuale/genera.py), solo da questo Mac
+            if not locale(self.client_address[0]):
+                return self.rispondi(403, b"manuale: solo da questo Mac")
+            try:
+                with open(MANUALE, encoding="utf-8") as f:
+                    t = f.read()
+            except OSError:
+                return self.rispondi(404, "manualetto non ancora generato: python3 manuale/genera.py --uscita manuale/manuale.html".encode(), "text/plain; charset=utf-8")
+            return self.rispondi(200, t.replace('<h1>', '<p><a href="/" style="color:inherit">&larr; cruscotto</a></p><h1>', 1).encode(), "text/html; charset=utf-8")
+        if u.path == "/saggi.html":  # pagina Saggi (dal menu del cruscotto), solo da questo Mac
+            if not locale(self.client_address[0]):
+                return self.rispondi(403, b"saggi: solo da questo Mac")
+            return self.rispondi(200, cruscotto.pagina_saggi().encode(), "text/html; charset=utf-8")
         if u.path == "/saggi":  # pannello Saggi: cosa fanno Codex e Antigravity (solo da questo Mac: mostra nomi di cartelle)
             if not locale(self.client_address[0]):
                 return self.rispondi(403, b"saggi: solo da questo Mac")
@@ -752,6 +774,28 @@ class H(BaseHTTPRequestHandler):
             with BLOCCO:
                 voce = deck.registra_risposta(os.path.join(QUI, "deck_risposte.json"), dati)
             return self.rispondi(200, json.dumps(voce, ensure_ascii=False).encode(), "application/json")
+        if cruscotto.MODELLI and self.path in ("/modelli/imposta", "/modelli/ignora", "/modelli/controlla"):  # solo da questo Mac, con intestazione
+            if not self.ammesso(azione=True):  # fuori da REMOTO_AMMESSE: le altre reti sono respinte qui
+                return
+            import modelli
+            try:
+                n = int(self.headers.get("Content-Length", 0) or 0)
+                if not 0 <= n <= 2000:
+                    return self.rispondi(413, b"corpo non valido")
+                dati = json.loads(self.rfile.read(n) or b"{}")
+                if not isinstance(dati, dict):
+                    raise ValueError("oggetto atteso")
+                if self.path == "/modelli/controlla":
+                    modelli.controlla()
+                elif self.path == "/modelli/ignora":
+                    modelli.ignora(str(dati.get("fornitore")), str(dati.get("modello")))
+                else:
+                    modelli.imposta(str(dati.get("ruolo")), str(dati.get("modello")), str(dati.get("impegno")), dati.get("rev"))
+            except modelli.Superata:
+                return self.rispondi(409, "scelta superata: il file è cambiato, ricontrolla e riprova".encode())
+            except (ValueError, TypeError) as e:
+                return self.rispondi(400, f"dati non validi: {e}".encode())
+            return self.rispondi(204)
         if self.path not in ("/ordine", "/fatto", "/fissa", "/personalizza", "/attese", "/proposte"):
             return self.rispondi(404, b"non trovato")
         if not self.ammesso(azione=True):
@@ -811,19 +855,46 @@ class H(BaseHTTPRequestHandler):
         pass
 
 
+MANUALE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "manuale", "manuale.html")
+
+
+class ServerV6(ThreadingHTTPServer):
+    address_family = socket.AF_INET6
+
+
+def ascolta_locale(classe, ip):
+    """Tiene un indirizzo locale: un altro programma in ascolto su "tutti gli indirizzi" della stessa porta
+    prenderebbe le richieste al posto del cruscotto (28/11/2026 su 127.0.0.1, 15/12/2026 su ::1, cioè "localhost")."""
+    try:
+        s = classe((ip, PORTA), H)
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+    except OSError as e:
+        log(f"{ip}:{PORTA} occupata da un altro programma: {e}")
+
+
 if __name__ == "__main__":
     threading.Thread(target=ciclo_copie, daemon=True).start()
+    try:
+        if cruscotto.MODELLI:
+            import modelli
+            threading.Thread(target=modelli.ciclo, args=(log,), daemon=True).start()  # avviso dei modelli nuovi, una volta al giorno
+    except Exception:
+        log("modelli: " + traceback.format_exc())
     consumi_cr.avvia()  # consumi di token di oggi, letti dai transcript ogni 2 minuti
     H.timeout = 30  # una connessione che non manda nulla non tiene occupato un thread per sempre
+    ascolta_locale(ServerV6, "::1")
     if not righe_conf("reti.txt"):  # nessun'altra rete ammessa: si ascolta solo su questo Mac
         srv = ThreadingHTTPServer(("127.0.0.1", PORTA), H)
         srv.serve_forever()
-    srv = ThreadingHTTPServer(("0.0.0.0", PORTA), H)
-    # tiene anche 127.0.0.1:PORTA: un "python -m http.server" di un'altra sessione sulla stessa porta
-    # prenderebbe le richieste locali e mostrerebbe l'elenco della sua cartella (evento del 28/11/2026)
-    try:
-        loc = ThreadingHTTPServer(("127.0.0.1", PORTA), H)
-        threading.Thread(target=loc.serve_forever, daemon=True).start()
-    except OSError as e:
-        log(f"127.0.0.1:{PORTA} occupata da un altro programma: {e}")
+    ascolta_locale(ThreadingHTTPServer, "127.0.0.1")
+    avvisato = False
+    while True:  # porta presa da un altro programma: il cruscotto resta vivo su questo Mac e riprova per il telefono
+        try:
+            srv = ThreadingHTTPServer(("0.0.0.0", PORTA), H)
+            break
+        except OSError as e:
+            if not avvisato:
+                log(f"0.0.0.0:{PORTA} occupata da un altro programma, riprovo ogni 10 s: {e}")
+                avvisato = True
+            time.sleep(10)
     srv.serve_forever()

@@ -384,7 +384,7 @@ def tessera(r, massimo, pers=None):
         ctx_col = calore_ctx(r["ctx"] / sg_t)
         ctx_h = (f'<span class="ctxp" title="contesto: {r["ctx"] // 1000} k token su {sg_t // 1000} k di soglia di compattazione'
                  f'{" (soglia stimata)" if sg_st else ""}{" | compattazione vicina" if ctx_pc >= 85 else ""}">{ctx_pc}%</span>')
-    return f'''<details class="t{' attesa' if r['attesa'] else ''}{' fatto' if r.get('fatto') else ''}{' ev' if ev else ''}{' sc' if sg else ''}{' ' + ta if ta else ''}{' doppio' if ta == 'appr' and reg else ''}{' nv' if nv else ''}{' cpa' if ctx_pc >= 85 else ''}" draggable="true" data-k="{i}" data-u="{int(r['ult'])}" data-n="{r['turni']}" data-a="{1 if r['attesa'] else 0}" data-ag="{ag_n}" data-tt="{E(r['titolo'].lower(), quote=True)}"{cx} style="--c:{ctx_col}">
+    return f'''<details class="t{' lav' if r.get('lav') else ''}{' attesa' if r['attesa'] else ''}{' fatto' if r.get('fatto') else ''}{' ev' if ev else ''}{' sc' if sg else ''}{' ' + ta if ta else ''}{' doppio' if ta == 'appr' and reg else ''}{' nv' if nv else ''}{' cpa' if ctx_pc >= 85 else ''}" draggable="true" data-k="{i}" data-u="{int(r['ult'])}" data-n="{r['turni']}" data-a="{1 if r['attesa'] else 0}" data-ag="{ag_n}" data-tt="{E(r['titolo'].lower(), quote=True)}"{cx} style="--c:{ctx_col}">
 <summary><div class="top"><svg viewBox="0 0 24 24">{ICONE.get(r['area'], ICONE['mia'])}</svg><span class="cache" title="cache dei prompt (stima)"></span>{ctx_h}{pin}{q}</div>
 <h4>{E(testa)}<span class="rest"> {E(resto)}</span>{arch}</h4><p class="sub">{E(resto)}</p>{serve}{nota_h}
 <span class="dt"><span class="aperta" title="finestra aperta"><svg class="pc" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></svg></span>{gg} {dt.strftime("%d/%m/%Y")} &middot; {dt.strftime("%H:%M")}{riga3}{tok_h}</span><span class="m"><span class="aperta" title="finestra aperta"><svg class="pc" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></svg></span>{r['turni']} turni &middot; {quando}{riga3}{tok_h}</span></summary>
@@ -600,6 +600,12 @@ AUDIO_LINK = ('<a href="/audio" style="color:inherit">&#9835; audio</a> '
 # pannello Anello: c'è solo dove è installato anello.py
 if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "anello.py")):
     AUDIO_LINK += '<a href="/anello" style="color:inherit">&#9711; anello</a> '
+# pagina Saggi (14/12/2026): fuori dalla pagina principale, si apre dal menu
+if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "saggi.py")):
+    AUDIO_LINK += '<a href="/saggi.html" style="color:inherit">&#9878; saggi<b id="mnuovi"></b></a> '
+# manualetto delle skill (15/12/2026, in prova): per toglierlo basta spostare la cartella manuale/
+if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "manuale", "manuale.html")):
+    AUDIO_LINK += '<a href="/manuale.html" style="color:inherit">&#9776; manuale</a> '
 
 
 AG_JS = r"""
@@ -623,6 +629,15 @@ const f=document.getElementById("agf");if(f){let on=false;try{on=sessionStorage.
  const ap=()=>{document.body.classList.toggle("soloag",on);f.classList.toggle("on",on);};ap();
  f.onclick=()=>{on=!on;try{sessionStorage.setItem("soloag",on?"1":"0");}catch(_){}ap();};}
 })();
+"""
+
+
+# pannello Modelli: c'è solo dove è installato modelli.py (non fa parte del pacchetto pubblico)
+MODELLI = os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "modelli.py"))
+
+AVVISO_JS = r"""
+(function(){const s=document.getElementById("mnuovi");if(s)fetch("/modelli.json").then(r=>r.ok?r.json():null).then(d=>{
+ if(d&&d.nuovi.length){s.textContent=" \u25cf "+(d.nuovi.length>1?d.nuovi.length+" modelli nuovi":"modello nuovo");s.title=d.nuovi.map(n=>n.modello).join(", ");}}).catch(()=>{});})();
 """
 
 
@@ -655,6 +670,46 @@ carica();setInterval(carica,30000);})();
 """
 
 
+MODELLI_JS = r"""
+(function(){/* pannello Modelli (15/12/2026): scelte in modelli.json, valgono dal lancio successivo */
+const b=document.createElement("section");b.id="modelli";document.body.appendChild(b);
+const esc=x=>String(x??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const td='style="padding:4px 10px;border-bottom:1px solid rgba(128,128,128,.35);text-align:left"';
+const gg=t=>t?esc(t.slice(8,10)+"/"+t.slice(5,7)+"/"+t.slice(0,4)+" "+t.slice(11,16)):"mai";
+const inv=(p,d)=>fetch(p,{method:"POST",headers:{"X-Cruscotto":"1","Content-Type":"application/json"},body:JSON.stringify(d)}).then(async r=>{if(!r.ok)alert(await r.text());carica();}).catch(()=>alert("il cruscotto non risponde"));
+const sel=(c,v,l)=>'<select class="'+c+'">'+l.map(x=>'<option'+(x===v?' selected':'')+'>'+esc(x)+'</option>').join("")+'</select>';
+function carica(){fetch("/modelli.json").then(r=>{if(!r.ok)throw 0;return r.json();}).then(d=>{
+ let h='<h2 style="font-size:14px;margin:24px 0 6px">Modelli</h2>';
+ if(d.errore)h+='<p><b>modelli.json non valido:</b> '+esc(d.errore)+'. Le scelte sono bloccate.</p>';
+ d.nuovi.forEach((n,i)=>{h+='<p><b>Modello nuovo: '+esc(n.modello)+'</b> '+(n.collaudo?'collaudato ('+esc(n.collaudo)+'), si può scegliere':'da collaudare, non ancora selezionabile')+' <button class="ign" data-i="'+i+'">ignora</button></p>';});
+ h+='<table style="border-collapse:collapse;font-size:13px;width:100%"><tr><th '+td+'>agente</th><th '+td+'>modello</th><th '+td+'>impegno</th><th '+td+'></th><th '+td+'>stato</th></tr>';
+ d.ruoli.forEach((r,i)=>{h+='<tr data-i="'+i+'"><td '+td+'>'+esc(r.nome)+'</td><td '+td+'>'+sel("m",r.modello,r.modelli)+'</td><td '+td+'>'+sel("e",r.impegno,r.impegni)+'</td><td '+td+'><button class="app" disabled>applica</button></td><td '+td+'>'+
+  (r.collegato?'vale dal prossimo lancio':'<b>scelta solo annotata</b>: la skill usa ancora '+esc(r.in_uso.join(" / ")))+(r.il?' <span class="nota">scelto il '+gg(r.il)+'</span>':'')+
+  (r.ultimo?'<br><span class="nota">ultimo lancio '+gg(r.ultimo.ora)+': '+esc(r.ultimo.modello)+' / '+esc(r.ultimo.impegno)+'</span>':'')+'</td></tr>';});
+ h+='</table><h2 style="font-size:14px;margin:18px 0 6px">Altri agenti <span class="nota">sola lettura</span></h2><table style="border-collapse:collapse;font-size:13px;width:100%">';
+ d.lettura.forEach(r=>{h+='<tr><td '+td+'>'+esc(r.nome)+'</td><td '+td+'>'+esc(r.modello)+'</td><td '+td+'>'+esc(r.impegno)+'</td><td '+td+' class="nota">'+esc(r.dove)+'</td></tr>';});
+ h+='</table><p class="nota">Ultimo controllo dei modelli nuovi: '+gg(d.controllo)+Object.entries(d.fonti).map(([f,x])=>x.errore?' &middot; '+esc(f)+' non letto: '+esc(x.errore):'').join("")+' <button id="mctl">controlla adesso</button></p>';
+ b.innerHTML=h;
+ b.querySelectorAll("tr[data-i]").forEach(t=>{const r=d.ruoli[t.dataset.i],m=t.querySelector(".m"),e=t.querySelector(".e"),a=t.querySelector(".app");
+  m.onchange=e.onchange=()=>{a.disabled=!!d.errore||(m.value===r.modello&&e.value===r.impegno);};
+  a.onclick=()=>{a.disabled=true;inv("/modelli/imposta",{ruolo:r.id,modello:m.value,impegno:e.value,rev:d.rev});};});
+ b.querySelectorAll(".ign").forEach(x=>x.onclick=()=>inv("/modelli/ignora",d.nuovi[x.dataset.i]));
+ document.getElementById("mctl").onclick=e=>{e.target.disabled=true;e.target.textContent="controllo…";inv("/modelli/controlla",{});};
+ }).catch(()=>{b.innerHTML='<h2 style="font-size:14px;margin:24px 0 6px">Modelli</h2><p>Pannello non disponibile: il servizio del cruscotto va riavviato.</p>';});}
+carica();})();
+"""
+
+
+def pagina_saggi():
+    """Pagina a sé dei Saggi: stato in tempo reale, consumi, lanci da fermare. Sotto, il pannello Modelli."""
+    return ('<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<title>Saggi | Cruscotto Daily</title><style>:root{color-scheme:light dark}body{font:14px -apple-system,system-ui,sans-serif;margin:0 auto;padding:16px 20px;max-width:1100px;'
+            'background:#16150f;color:#e8e6df}@media (prefers-color-scheme:light){body{background:#fafaf7;color:#1c1b17}}a{color:inherit}.nota{opacity:.7;font-size:12px}'
+            'button{font:inherit;font-size:12px;cursor:pointer}h1{font-size:18px;margin:4px 0 10px}</style></head><body>'
+            '<p><a href="/">&larr; cruscotto</a></p><h1>Saggi</h1><p class="nota" id="saggi-h"></p>'
+            '<script>' + SAGGI_JS.replace('document.querySelector("header")', 'null').replace('box.scrollIntoView({behavior:"smooth"})', '0') + '</script>' + ('<script>' + MODELLI_JS + '</script>' if MODELLI else '') + '</body></html>')
+
+
 def js_sicuro(x):
     """JSON da mettere dentro <script>: "<" diventa \\u003c, così un "</script>" nei dati non chiude lo script."""
     return json.dumps(x, ensure_ascii=False).replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
@@ -666,6 +721,13 @@ def pagina(righe, ore, ordine=None, live=False, fatti=None, fissate=(), calde=12
     pann_c = consumi(righe, pers)
     nomi_p = pers.get("nomi") or {}
     note_p = pers.get("note") or {}
+    try:  # sessioni al lavoro adesso (hook di Claude Code, stessa fonte del deck): bordo che pulsa
+        _st = json.load(open(os.path.expanduser("~/claude-status-led/state.json")))
+        _lav = {k for k, v in _st.items() if isinstance(v, dict) and v.get("s") == "Y" and time.time() - float(v.get("t") or 0) < 3 * 3600}
+    except Exception:
+        _lav = set()
+    for r in righe:
+        r["lav"] = any(c in _lav for c in r.get("cli") or [])
     for r in righe:  # "fatto" vale finché la sessione non riprende a lavorare
         r["fatto"] = r["id"] in fatti and int(r["ult"]) <= _num(fatti[r["id"]])  # interi come data-u del pulsante
         if r["fatto"]:
@@ -705,7 +767,8 @@ def pagina(righe, ore, ordine=None, live=False, fatti=None, fissate=(), calde=12
             continue
         att = sum(r["attesa"] for r in ra)
         ea = E(a, quote=True)
-        nav.append(f'<a href="#{ea}">{E(nome)} <b>{len(ra)}</b>{f" <i title=\"aspettano te\">&#9203; {att}</i>" if att else ""}</a>')
+        segno = f' <i title="aspettano te">&#9203; {att}</i>' if att else ""
+        nav.append(f'<a href="#{ea}">{E(nome)} <b>{len(ra)}</b>{segno}</a>')
         comm = {}
         for r in ra:
             comm.setdefault(r["comm"], []).append(r)
@@ -736,7 +799,8 @@ def pagina(righe, ore, ordine=None, live=False, fatti=None, fissate=(), calde=12
     ora_ms = time.time() * 1000
     # chi aspetta te c'è sempre, anche se fermo da più di `calde` ore (12/12/2026: restava solo nella sua area)
     hot = [r for r in tutte if r["attesa"] or r["fissa"] or r["ult"] >= ora_ms - calde * 3600 * 1000]
-    hot.sort(key=lambda r: (not r["attesa"], r["ult"] if r["attesa"] else -r["ult"]))  # prima chi aspetta te, da più tempo in alto
+    vecchie = (pers or {}).get("ordine_vista") == "u+"
+    hot.sort(key=lambda r: (not r["attesa"], r["ult"] if (r["attesa"] and vecchie) else -r["ult"]))  # prima chi aspetta te, la più recente in alto (come il deck)
     # chi aspetta te sta in cima una per una, fuori dalle famiglie: una figlia in attesa non resta sotto una madre che non aspetta
     hot_att, hot_resto = [r for r in hot if r["attesa"]], [r for r in hot if not r["attesa"]]
     if hot:
@@ -831,6 +895,7 @@ body.v-min .cache{{grid-area:p;font-size:10px}} body.v-min .cache svg.tri{{width
 #avviso.on{{display:block}}
 .proposte{{border:2px solid #39ff14;box-shadow:0 0 12px 2px rgba(57,255,20,.6);border-radius:8px;padding:4px 8px}} .proposte h2{{color:#39ff14}} .prop{{border-left:4px solid #39ff14;margin:6px 0;padding:4px 8px}} .prop p{{margin:3px 0}} .prop small{{opacity:.7;display:block;word-break:break-all}} .pb button{{margin:4px 6px 0 0}}
 .t.appr,.fam>.t.appr{{border:2px solid var(--cv)!important;box-shadow:0 0 6px 1px color-mix(in srgb,var(--cv) 45%,transparent)}} .t.risp,.fam>.t.risp{{border:2px solid var(--cg)!important;box-shadow:0 0 8px 1px color-mix(in srgb,var(--cg) 55%,transparent)}}
+@keyframes plav{{0%,100%{{border-color:#5a6270;box-shadow:0 0 0 1px rgba(120,135,155,.25)}}50%{{border-color:#c9d6ea;box-shadow:0 0 14px 4px rgba(170,195,235,.9)}}}}html .t.lav{{position:relative}}html .t.lav::after{{content:"";position:absolute;inset:-4px;border:2px solid #d4e2f7;border-radius:10px;pointer-events:none;animation:plav2 1.3s ease-in-out infinite!important}}@keyframes plav2{{0%,100%{{opacity:.1}}50%{{opacity:1}}}}
 @keyframes pv{{0%,100%{{box-shadow:0 0 3px 1px color-mix(in srgb,var(--cv) 30%,transparent)}}50%{{box-shadow:0 0 12px 3px color-mix(in srgb,var(--cv) 80%,transparent)}}}}@keyframes pg{{0%,100%{{box-shadow:0 0 3px 1px color-mix(in srgb,var(--cg) 30%,transparent)}}50%{{box-shadow:0 0 12px 3px color-mix(in srgb,var(--cg) 80%,transparent)}}}}@keyframes pa{{0%,100%{{opacity:1}}50%{{opacity:.35}}}}@keyframes pp{{0%,100%{{outline-color:var(--cp)}}50%{{outline-color:color-mix(in srgb,var(--cp) 35%,transparent)}}}}
 html.bl-v .t.appr{{animation:pv 3s ease-in-out infinite}} html.bl-g .t.risp{{animation:pg 3s ease-in-out infinite}} html.bl-g:not(.bl-v) .t.doppio{{animation:pg 3s ease-in-out infinite}} html.bl-a .t.sc::after{{animation:pa 3s ease-in-out infinite}} html.bl-p .t.ev{{animation:pp 3s ease-in-out infinite}} html.bl-v.bl-p .t.appr.ev{{animation:pv 3s ease-in-out infinite,pp 3s ease-in-out infinite}} html.bl-g.bl-p .t.risp.ev{{animation:pg 3s ease-in-out infinite,pp 3s ease-in-out infinite}}
 @media (prefers-reduced-motion:reduce){{html .t,html .t::after,.cache svg.tri{{animation:none!important}}}}
@@ -946,11 +1011,24 @@ document.getElementById("avviso").onclick=e=>e.currentTarget.classList.remove("o
 cache();setInterval(cache,15000);
 // --- ordinamento ---
 document.querySelectorAll(".ramo").forEach(r=>{{const x=r.firstElementChild;if(x)["u","a","tt","i","n"].forEach(k=>{{if(x.dataset[k]!=null)r.dataset[k]=x.dataset[k];}});}});
-function ordina(m){{document.querySelectorAll(".g,.rami").forEach(g=>{{if(g.closest("#working"))return;const tt=[...g.children];const v=(t,k)=>Number(t.dataset[k]);
-tt.sort((a,b)=>m=="man"?v(a,"i")-v(b,"i"):m=="u-"?v(b,"u")-v(a,"u"):m=="u+"?v(a,"u")-v(b,"u"):m=="az"?a.dataset.tt.localeCompare(b.dataset.tt,"it"):(v(b,"a")-v(a,"a"))||(v(b,"u")-v(a,"u")));
-tt.forEach(t=>g.appendChild(t));}});localStorage.setItem("ord",m);}}
+let ORD_MAC={js_sicuro((pers or {}).get("ordine_vista") if (pers or {}).get("ordine_vista") in ("u-", "u+", "az", "man", "a") else "")};
+// ultima attivita' di un blocco = la piu' recente fra tutte le sessioni che contiene (figlie comprese)
+const um=el=>Math.max(Number(el.dataset.u)||0,...[...el.querySelectorAll(".t")].map(t=>Number(t.dataset.u)||0));
+document.querySelectorAll("section[data-k]:not(.hot),.comm").forEach((x,i)=>x.dataset.i0=i);
+function ordina(m){{const cron=m=="u-"||m=="u+",sg=m=="u+"?-1:1;
+document.querySelectorAll(".g,.rami").forEach(g=>{{const w=!!g.closest("#working");if(w&&!cron)return;const v=(t,k)=>Number(t.dataset[k]);
+let tt=[...g.children],testa=[];if(w&&g.parentElement.id=="working"){{testa=tt.filter(t=>t.matches(".t.attesa"));tt=tt.filter(t=>!testa.includes(t));}}  // In corso: chi aspetta te resta in cima, ordinato anche lui per tempo
+const cmp=(a,b)=>m=="man"?v(a,"i")-v(b,"i"):cron?sg*(um(b)-um(a)):m=="az"?a.dataset.tt.localeCompare(b.dataset.tt,"it"):(v(b,"a")-v(a,"a"))||(v(b,"u")-v(a,"u"));
+tt.sort(cmp);testa.sort(cmp);
+testa.concat(tt).forEach(t=>g.appendChild(t));}});
+// in ordine di tempo si riordinano anche le commesse dentro l'area e le aree fra loro; negli altri modi tornano com'erano
+const blocchi=(xx)=>{{if(!xx.length)return;const p=xx[0].parentElement,dopo=xx[xx.length-1].nextSibling;xx.sort((a,b)=>cron?sg*(um(b)-um(a)):a.dataset.i0-b.dataset.i0);xx.forEach(x=>p.insertBefore(x,dopo));}};
+document.querySelectorAll("section[data-k]:not(.hot)").forEach(s=>blocchi([...s.children].filter(x=>x.matches(".comm"))));
+const ss=[...document.querySelectorAll("section[data-k]:not(.hot)")];const pp=new Set(ss.map(x=>x.parentElement));pp.forEach(p=>blocchi(ss.filter(x=>x.parentElement===p)));
+if(LIVE&&LOC&&m!==ORD_MAC){{ORD_MAC=m;post("/personalizza",{{tipo:"ordine",valore:m}}).catch(()=>{{}});}}  // lo Stream Deck segue l'ordine scelto qui
+localStorage.setItem("ord",m);}}
 document.querySelectorAll(".fam").forEach(f=>{{const v=f.querySelector(".t");f.dataset.i=v?v.dataset.i:0;}});
-const so=document.getElementById("ord");const om=localStorage.getItem("ord");so.value=["u-","u+","az","man","a"].includes(om)?om:"man";so.onchange=()=>ordina(so.value);ordina(so.value);
+const so=document.getElementById("ord");const om=LOC&&ORD_MAC?ORD_MAC:localStorage.getItem("ord");so.value=["u-","u+","az","man","a"].includes(om)?om:"u-";so.onchange=()=>ordina(so.value);ordina(so.value);
 function attese(){{const n=Date.now();document.querySelectorAll(".q[data-ms]").forEach(q=>{{const m=Math.max(0,(n-+q.dataset.ms)/60000);
 q.textContent="\u23F3 "+(m<60?Math.round(m)+" min":m<1440?Math.floor(m/60)+" h":Math.floor(m/1440)+" g");q.classList.toggle("q1",m>=60&&m<240);q.classList.toggle("q4",m>=240);}});}}
 attese();setInterval(attese,60000);
@@ -1092,11 +1170,11 @@ let ultCerca=0;ce.addEventListener("input",()=>ultCerca=Date.now());
 const impronta=t=>{{const i=t.indexOf("<section"),j=t.indexOf('id="avviso"');return i<0||j<0?t:t.slice(i,j);}};
 let IMPR=null;if(LIVE)fetch(location.href).then(r=>r.text()).then(t=>IMPR=impronta(t)).catch(()=>{{}});
 if(LIVE)setInterval(()=>{{if(occupato()||(document.activeElement===ce&&ce.value&&Date.now()-ultCerca<120000))return;
- fetch(location.href,{{headers:{{"X-Sfondo":"1"}}}}).then(r=>r.text()).then(t=>{{const n=impronta(t);if(IMPR!==null&&n!==IMPR){{if(!occupato())location.reload();}}else IMPR=n;}}).catch(()=>{{}});}},120000);
+ fetch(location.href,{{headers:{{"X-Sfondo":"1"}}}}).then(r=>r.text()).then(t=>{{const n=impronta(t);if(IMPR!==null&&n!==IMPR){{if(!occupato())location.reload();}}else IMPR=n;}}).catch(()=>{{}});}},45000);
 if(document.documentElement.classList.contains("term")){{
  const T={{appr:"[APPROVA]",risp:"[RISPOSTA]",nvt:"[NUOVO]"}};document.querySelectorAll(".ta").forEach(x=>{{for(const k in T)if(x.classList.contains(k))x.textContent=T[k];}});
  const h1=document.querySelector("header h1");if(h1)h1.innerHTML='<span id="prompt">~/cruscotto $</span>cruscotto daily<i style="display:inline-block;width:.6em;height:1em;background:var(--acc);vertical-align:-2px;margin-left:6px"></i>';}}
-const ORE_P={min(float(ore), 720)};{RX_JS}{AG_JS}{SAGGI_JS if live and (pers or {}).get('_locale') else ''}</script><script>(function(){{if(!document.documentElement.classList.contains("t2"))return;
+const ORE_P={min(float(ore), 720)};{RX_JS}{AG_JS}{AVVISO_JS if MODELLI else ''}</script><script>(function(){{if(!document.documentElement.classList.contains("t2"))return;
 const nav=document.querySelector("nav"),hdr=document.querySelector("header"),$=i=>document.getElementById(i);if(!nav||!hdr)return;
 const bar=document.createElement("div");bar.id="t2bar";const sh=document.createElement("div");sh.id="t2sheet";
 const st=document.createElement("button");st.id="t2st";st.textContent="◐";st.title="stato: ora, periodo, aggiornamento, saggi";

@@ -212,7 +212,7 @@ def stato():
                 "lanci": [{"pid": int(x[3]), "da": x[1], "livello": x[4], "cosa": _cosa(x[2])} for x in mio]}
 
     righe = [
-        {"id": "codex", "nome": "Codex", "modello": "gpt-6.2-astra", "adesso": adesso("codex"),
+        {"id": "codex", "nome": "Codex", "modello": "gpt-6.3-astra", "adesso": adesso("codex"),
          "fatte": giri["codex"][0], "altre": n_app, "consumo": giri["codex"][1] + tok_app, "unita": "token",
          "ultimo": max(giri["codex"][2], ult_app)},
         {"id": "agy", "nome": "Antigravity", "modello": "Gemini 4 Carbon", "adesso": adesso("agy"),

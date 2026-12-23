@@ -10,6 +10,8 @@ modello, primo piano / background) e agent-<id>.jsonl (orari e token).
 import glob, json, os, re, threading, time
 from datetime import datetime
 
+import piattaforma  # noqa: E402
+
 RADICE = os.path.expanduser("~/.claude/projects")
 ORE = 24
 LAVORA = 90
@@ -34,7 +36,7 @@ def _leggi(f):
     t0 = t1 = None
     msg, mod = {}, ""
     try:
-        with open(f, "rb") as fh:
+        with piattaforma.apri_byte(f) as fh:
             for riga in fh:
                 m = _TS.search(riga)
                 if m:
@@ -51,7 +53,10 @@ def _leggi(f):
                 if i:
                     msg[i.group(1)] = [int(x.group(1)) if (x := _NUM[c].search(riga)) else 0 for c in _NUM]
     except OSError:
-        pass
+        t0 = None
+        msg = None
+    if msg is None:  # bloccato adesso: zeri provvisori, da rileggere
+        return {"t0": None, "t1": None, "inp": 0, "cw": 0, "cr": 0, "out": 0, "risp": 0, "mod_r": "", "provv": True}
     tot = [sum(v[k] for v in msg.values()) for k in range(4)]
     return {"t0": t0, "t1": t1, "inp": tot[0], "cw": tot[1], "cr": tot[2], "out": tot[3], "risp": len(msg), "mod_r": mod}
 
@@ -63,7 +68,7 @@ def indice():
         if time.time() - _IDX[0] < 15:
             return _IDX[1]
         ora, limite, idx = time.time(), time.time() - ORE * 3600, {}
-        for f in glob.glob(os.path.join(RADICE, "*", "*", "subagents", "agent-*.jsonl")):
+        for f in piattaforma.trova(RADICE, "*", "*", "subagents", "agent-*.jsonl"):
             try:
                 st = os.stat(f)
             except OSError:
@@ -75,7 +80,7 @@ def indice():
             if not c or c[0] != chiave:
                 d = _leggi(f)
                 try:
-                    with open(f[:-6] + ".meta.json", encoding="utf-8") as fh:
+                    with piattaforma.apri_byte(f[:-6] + ".meta.json") as fh:
                         meta = json.load(fh)
                 except (OSError, ValueError):
                     meta = {}
@@ -83,7 +88,9 @@ def indice():
                     meta = {}
                 d.update(tipo=str(meta.get("agentType") or "n.d."), cosa=str(meta.get("description") or ""),
                          modello=d.get("mod_r") or str(meta.get("model") or "n.d."), modo=str(meta.get("requestShape") or ""))
-                _CACHE[f] = c = (chiave, d)
+                c = (chiave, d)
+                if not d.pop("provv", False):
+                    _CACHE[f] = c
             d = dict(c[1], lavora=ora - st.st_mtime < LAVORA)
             idx.setdefault(os.path.basename(os.path.dirname(os.path.dirname(f))), []).append(d)
         for v in idx.values():
@@ -125,7 +132,7 @@ def _esiti_madre(p):
         return c[1]
     es = {}
     try:
-        with open(p, "rb") as fh:
+        with piattaforma.apri_byte(p) as fh:
             for riga in fh:
                 if b"agentId" in riga and b'"toolUseResult"' in riga:
                     for m in _RE_FG.finditer(riga):
@@ -151,7 +158,7 @@ def calcola():
     """Righe per tipo (e per compito dei general-purpose): lanci, modello, token medi, durata media, esiti."""
     global _STAT
     limite, cache, agg, fratelli = time.time() - GIORNI * 86400, {}, {}, {}
-    for f in glob.glob(os.path.join(RADICE, "*", "*", "subagents", "agent-*.jsonl")):
+    for f in piattaforma.trova(RADICE, "*", "*", "subagents", "agent-*.jsonl"):
         try:
             st = os.stat(f)
         except OSError:
@@ -162,7 +169,7 @@ def calcola():
         if not c or c[0] != (st.st_mtime, st.st_size):
             d = _leggi(f)
             try:
-                with open(f[:-6] + ".meta.json", encoding="utf-8") as fh:
+                with piattaforma.apri_byte(f[:-6] + ".meta.json") as fh:
                     meta = json.load(fh)
             except (OSError, ValueError):
                 meta = {}
@@ -170,8 +177,10 @@ def calcola():
                 meta = {}
             d.update(tipo=str(meta.get("agentType") or "n.d."), cosa=str(meta.get("description") or ""),
                      modello=d.get("mod_r") or str(meta.get("model") or "n.d."), modo=str(meta.get("requestShape") or ""))
-            with _LK:
-                _CACHE[f] = c = ((st.st_mtime, st.st_size), d)
+            c = ((st.st_mtime, st.st_size), d)
+            if not d.pop("provv", False):
+                with _LK:
+                    _CACHE[f] = c
         d = c[1]
         madre = os.path.dirname(os.path.dirname(f)) + ".jsonl"
         if madre not in cache:

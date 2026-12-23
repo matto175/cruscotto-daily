@@ -16,7 +16,7 @@ AGY_DB = os.path.expanduser("~/.gemini/antigravity-cli/conversation_summaries.db
 
 def _leggi(p, vuoto):
     try:
-        with open(p) as f:
+        with open(p, encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
         return vuoto
@@ -24,7 +24,7 @@ def _leggi(p, vuoto):
 
 def _scrivi(p, dati):
     tmp = p + ".tmp"
-    with open(tmp, "w") as f:
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(dati, f, ensure_ascii=False)
     os.replace(tmp, p)
 
@@ -59,7 +59,7 @@ def _livello_codex(cmd):
     if not m:
         return _arg(cmd, "model_reasoning_effort")
     try:
-        with open(m.group(1) + ".log", errors="replace") as f:
+        with open(m.group(1) + ".log", encoding="utf-8", errors="replace") as f:
             testa = f.read(3000)
     except OSError:
         return ""
@@ -69,6 +69,8 @@ def _livello_codex(cmd):
 
 def processi():
     """saggi al lavoro adesso: [(saggio, secondi, argomenti, pid, livello)]"""
+    if os.name == "nt":  # niente ps: su Windows il pannello mostra solo le attività di oggi
+        return []
     try:
         out = subprocess.run(["ps", "-axo", "pid=,etime=,command="], capture_output=True, text=True, timeout=5).stdout
     except (OSError, subprocess.SubprocessError):
@@ -111,7 +113,7 @@ def _cartelle_note(attivi):
         _scrivi(VISTI, visti)
     altre = []
     try:
-        altre = [r.strip() for r in open(ELENCO) if r.strip() and not r.startswith("#")]
+        altre = [r.strip() for r in open(ELENCO, encoding="utf-8", errors="replace") if r.strip() and not r.startswith("#")]
     except OSError:
         pass
     return [c for c in dict.fromkeys(visti + altre) if os.path.isdir(c)]
@@ -124,7 +126,7 @@ def _oggi(ts):
 def _token_log(p):
     """codex exec scrive in fondo 'tokens used' e il numero (con separatori di migliaia)"""
     try:
-        with open(p, errors="replace") as f:
+        with open(p, encoding="utf-8", errors="replace") as f:
             coda = f.read()[-400:]
     except OSError:
         return 0
@@ -136,12 +138,12 @@ def _codex_app_oggi():
     """sessioni Codex di oggi fuori dai saggi (app e riga di comando con il profilo normale)"""
     n, tok, ultimo = 0, 0, 0.0
     d = dt.date.today()
-    for p in glob.glob(os.path.join(CODEX_SESS, f"{d:%Y}", f"{d:%m}", f"{d:%d}", "*.jsonl")):
+    for p in glob.glob(os.path.join(glob.escape(CODEX_SESS), f"{d:%Y}", f"{d:%m}", f"{d:%d}", "*.jsonl")):
         n += 1
         ultimo = max(ultimo, os.path.getmtime(p))
         tot = 0
         try:
-            with open(p, errors="replace") as f:
+            with open(p, encoding="utf-8", errors="replace") as f:
                 for r in f:
                     if '"token_count"' in r:
                         m = re.search(r'"total_token_usage":\{[^}]*"total_tokens":(\d+)', r)
@@ -190,7 +192,7 @@ def stato():
     cartelle = _cartelle_note(attivi)
     giri = {"codex": [0, 0, 0.0], "agy": [0, 0, 0.0]}  # attività chiuse oggi, token, ultima
     for c in cartelle:
-        for run in glob.glob(os.path.join(c, "*.run")):
+        for run in glob.glob(os.path.join(glob.escape(c), "*.run")):
             t = os.path.getmtime(run)
             if not _oggi(t):
                 continue

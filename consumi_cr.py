@@ -11,6 +11,8 @@ Regole (dalle stesse di task-daily/scripts/consumi.py):
 import glob, json, os, re, threading, time
 from datetime import datetime, date
 
+import piattaforma  # noqa: E402
+
 RADICE = os.path.expanduser("~/.claude/projects")
 _LK = threading.Lock()
 _POS = {}      # file -> (inode, byte letti)
@@ -44,7 +46,7 @@ def aggiorna():
         inizio = time.time() - MAX_ORE * 3600
         for k in [k for k, v in _MSG.items() if v[0] < inizio]:  # oltre i 30 giorni
             del _MSG[k]
-        for f in glob.glob(os.path.join(RADICE, "*", "*.jsonl")) + glob.glob(os.path.join(RADICE, "*", "*", "subagents", "*.jsonl")):
+        for f in piattaforma.trova(RADICE, "*", "*.jsonl") + piattaforma.trova(RADICE, "*", "*", "subagents", "*.jsonl"):
             try:
                 st = os.stat(f)
             except OSError:
@@ -58,7 +60,7 @@ def aggiorna():
                 continue
             sid = _uuid(f)
             try:
-                with open(f, "rb") as fh:
+                with piattaforma.apri_byte(f) as fh:
                     fh.seek(pos)
                     for riga in fh:
                         if not riga.endswith(b"\n"):

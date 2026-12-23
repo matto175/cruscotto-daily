@@ -1,10 +1,25 @@
-# Cruscotto Daily | rev 0003
+# Cruscotto Daily | rev 0005
 
-Quadro delle sessioni di Claude Code (app desktop per Mac): una tessera per sessione, divise per area
+Quadro delle sessioni di Claude Code (app desktop per Mac e Windows): una tessera per sessione, divise per area
 e commessa, con ⏳ e il tempo di attesa sulle sessioni che aspettano te.
-Gira sul Mac come piccolo servizio locale, si aggiorna ogni minuto e non consuma token.
+Gira sul computer come piccolo servizio locale, si aggiorna ogni minuto e non consuma token.
 
-## Installazione
+## Installazione su Windows
+1. Se Python 3.8 o successivo non c'è già, installalo da https://www.python.org/downloads/windows/ : con l'installatore classico spunta "Add python.exe to PATH"; con il gestore nuovo ("Python install manager") accetta le risposte proposte. Va bene anche Python del Microsoft Store.
+2. Scarica il pacchetto (su GitHub: Code > Download ZIP), poi tasto destro sullo zip > "Estrai tutto". Non aprire i file da dentro lo zip.
+3. Doppio clic su `installa.bat`. Se Windows mostra "PC protetto", controlla di avere scaricato il pacchetto da questa pagina GitHub, poi Ulteriori informazioni > Esegui comunque.
+4. Il cruscotto si apre nel browser; sul Desktop resta il collegamento "Cruscotto Daily". Parte da solo a ogni accesso. Non servono diritti di amministratore.
+
+Su Windows non ci sono "nuova finestra", la disposizione delle finestre Claude, "sempre sopra" e l'elenco dei saggi in corso: usano funzioni del Mac.
+Cartella del programma: `%USERPROFILE%\dai-tools\cruscotto`. Percorsi in `aree.txt`, `copie.txt` e `backup.txt` scritti come in Windows (`D:\Lavori cantiere`).
+Aggiornare: rilancia `installa.bat` della versione nuova, le preferenze restano. Togliere: `disinstalla.bat`, che ferma tutto e mette da parte la cartella senza cancellarla.
+Porta occupata: dal Prompt dei comandi, nella cartella estratta, `set CRUSCOTTO_PORTA=8790` e poi `installa.bat`.
+Dal telefono: aggiungi la rete in `reti.txt`, rilancia `installa.bat` e, se Windows Firewall lo chiede, consenti l'accesso solo sulle reti private.
+PC usato da più persone con account Windows diversi: finché la tua sessione di Windows resta aperta, anche gli altri account di quel PC possono leggere e modificare il cruscotto. Su un PC condiviso non installarlo.
+"apri" manda la richiesta all'app Claude: se la sessione non compare, riprova con l'app già aperta. Estrai il pacchetto in una cartella dal nome semplice.
+Se qualcosa non va: guarda `server.err.log` nella cartella del programma.
+
+## Installazione su Mac
 1. Scarica e scompatta il pacchetto (su GitHub: Code > Download ZIP).
 2. Doppio clic su `installa.command` (la prima volta: tasto destro > Apri, se macOS chiede conferma).
 3. Dai il permesso Accessibilità al programma `avvio` indicato dal Terminale (non a python3):
@@ -15,7 +30,14 @@ Requisiti: macOS con l'app Claude (sezione Code) e Python 3.8 o successivo (anch
 presente con gli Strumenti da riga di comando: `xcode-select --install`). Con il compilatore Swift
 (Strumenti da riga di comando) i due piccoli programmi `avvio` e `nuova_finestra` si compilano dal sorgente.
 
-## Uso
+## Due viste
+- **Standard** (quella che si apre): solo l'essenziale. Chi aspetta te, con la domanda e al massimo due pulsanti, e chi è al lavoro. Il suo aspetto non cambia con gli aggiornamenti.
+- **Sviluppatore**: tutto il resto, descritto in "Uso". Le novità arrivano solo qui.
+L'interruttore è in alto nelle due viste; ogni browser ricorda la sua scelta. Se la vista Sviluppatore ha un guasto, si apre la Standard con un avviso.
+I pulsanti della Standard aprono la sessione: la risposta la scrivi tu nell'app Claude. "Al lavoro" vuol dire che la sessione ha scritto qualcosa negli ultimi 90 secondi.
+Per chi modifica il codice: `python3 prova_standard.py` controlla che la Standard sia rimasta quella approvata (`standard.lock`).
+
+## Uso (vista Sviluppatore)
 - "📌 sempre sopra": il cruscotto resta sopra le altre finestre. Un clic sull'icona nel Dock lo riporta davanti.
 - "↻ aggiorna" (blu) ricarica subito; opzioni, legenda, consumi e copie stanno nel "☰ menu" e diventano celesti quando sono aperti.
 - In testa "In corso": prima chi aspetta te (la più recente in alto), poi le fissate e le attive nelle ultime 12 ore; restano anche nel loro gruppo.
@@ -52,8 +74,8 @@ presente con gli Strumenti da riga di comando: `xcode-select --install`). Con il
 - **Porta occupata**: il cruscotto tiene gli indirizzi locali (`127.0.0.1` e `::1`); se un altro programma occupa la porta resta attivo sul Mac e riprova ogni 10 secondi per gli altri dispositivi.
 
 ## File di configurazione (in `~/dai-tools/cruscotto/`)
-- `reti.txt`: reti ammesse oltre al Mac. Vuoto = solo il Mac.
-- `aree.txt`: quali cartelle di lavoro vanno in quale area (cantiere, progetto, amministrazione, ai, casa).
+- `reti.txt`: reti ammesse oltre a questo computer. Vuoto = solo questo computer. Chi è in queste reti può leggere titoli, note, attese e proposte.
+- `aree.txt`: quali cartelle di lavoro vanno in quale area (cantiere, progetto, amministrazione, ai, casa). Vale quando in opzioni le aree sono divise per cartelle.
 - `backup.txt`: cartella dove copiare a ogni modifica ordine, "fatto", fissate, preferenze, attese e proposte. Vuoto = nessuna copia.
 - `copie.txt`: cartella delle copie snelle giornaliere (e del lunedì settimanali) dell'elenco sessioni. Vuoto = nessuna copia.
   Il nome di ogni copia contiene utente e Mac: più persone sulla stessa cartella non si sovrascrivono.
@@ -61,15 +83,15 @@ presente con gli Strumenti da riga di comando: `xcode-select --install`). Con il
 - Porta diversa: `CRUSCOTTO_PORTA=8790 ./installa.command` (resta anche per l'app nel Dock).
 
 ## Cosa legge e cosa scrive
-- Legge: `~/Library/Application Support/Claude/` (schede delle sessioni, gruppi) e i transcript in `~/.claude/projects/`.
+- Legge: `~/Library/Application Support/Claude/` (su Windows la cartella dati dell'app Claude, classica o del pacchetto MSIX) (schede delle sessioni, gruppi) e i transcript in `~/.claude/projects/`.
 - Scrive solo in `~/dai-tools/cruscotto/` (configurazione, registro errori `server.err.log`) e, se impostate,
   nelle cartelle di `backup.txt` e `copie.txt`. Nessun dato va a modelli o servizi esterni.
 
-## Aggiornamento
+## Aggiornamento (Mac; per Windows vedi sopra)
 Basta rilanciare `installa.command` della versione nuova: la prepara a parte e sostituisce la vecchia solo se tutto è
 andato bene; la configurazione resta.
 
-## Disinstallazione
+## Disinstallazione (Mac; per Windows vedi sopra)
 Doppio clic su `disinstalla.command`: ferma il servizio, chiude l'app e sposta tutto nel Cestino, dicendo cosa non è
 riuscito. Il permesso Accessibilità si toglie a mano da Impostazioni di Sistema.
 

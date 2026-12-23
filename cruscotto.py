@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cruscotto grafico della Task Daily (bozza v0.3, rev0003, DA APPROVARE come parte della skill task-daily).
+"""Cruscotto grafico della Task Daily (bozza v0.3, rev0005, DA APPROVARE come parte della skill task-daily).
 
 Legge SOLO i metadati locali dell'app Claude (nessuna chiamata a modelli, zero token):
   ~/Library/Application Support/Claude/claude-code-sessions/*/*/local_*.json
@@ -13,9 +13,10 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cache_ia  # noqa: E402
+import piattaforma  # noqa: E402  macOS e Windows
 import agenti  # noqa: E402  subagenti dai file locali (07/12/2026)
 
-BASE = os.path.expanduser("~/Library/Application Support/Claude")
+BASE = piattaforma.base_claude()
 E = html.escape
 
 ICONE = {
@@ -37,13 +38,12 @@ def _volumi_aree():
     cantiere, progetto, amministrazione, ai, casa. Esempio: /Volumes/Lavori cantiere"""
     out = []
     try:
-        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "aree.txt")) as f:
-            for l in f:
-                l = l.strip()
-                if l and not l.startswith("#") and " " in l:
-                    pref, ar = l.rsplit(" ", 1)
-                    if ar in NOMI:
-                        out.append((pref.strip(), ar))
+        for l in piattaforma.leggi_testo(os.path.join(os.path.dirname(os.path.abspath(__file__)), "aree.txt")).splitlines():
+            l = l.strip()
+            if l and not l.startswith("#") and " " in l:
+                pref, ar = l.rsplit(" ", 1)
+                if ar in NOMI:
+                    out.append((pref.strip().strip('"'), ar))
     except OSError:
         pass
     return out
@@ -57,16 +57,22 @@ def area(cwd, gruppo, titolo):
     if "home" in g or "assistente" in (titolo or "").lower():
         return "casa"
     for pref, ar in VOLUMI_AREE:  # cartelle di lavoro -> area, da aree.txt (vedi sotto)
-        if c.startswith(pref):
+        if piattaforma.comincia(c, pref):
             return ar
-    if "claude" in g or "/.claude" in c:
+    if "claude" in g or "/.claude" in piattaforma.percorso(c):
         return "ai"
     return "altro"
 
 
 def nome_cartella(cwd):
     """'/Volumes/Lavori/01_2026_Citta_Cliente_Opera' -> 'Cliente Opera' (toglie numero, anno e città iniziali)."""
-    parti = (cwd or "").rstrip("/").split("/")
+    c = piattaforma.percorso(cwd).rstrip("/")
+    parti = c.split("/")
+    if c != (cwd or "").rstrip("/") or re.match(r"^[A-Za-z]:", c):  # Windows: la cartella con numero e anno, ovunque sia; altrimenti la prima dopo il disco
+        num = [x for x in parti if re.match(r"^(#\s*)?\d+_\d{4}_", x)]
+        utente = len(parti) > 3 and parti[1].lower() == "users"
+        i = 4 if c.startswith("//") else 3 if utente else 1
+        parti = ["", "", "", num[0] if num else parti[i] if len(parti) > i else parti[-1]]
     b = parti[3] if len(parti) > 3 else (parti[-1] if parti else "")
     b = re.sub(r"^(#\s*)?\d+_\d{4}_[^_]+_", "", b)
     return b.replace("_", " ").strip() or "Senza cartella"
@@ -74,12 +80,16 @@ def nome_cartella(cwd):
 
 def radice(cwd):
     """Disco o cartella principale di una cartella di lavoro: '/Volumes/X/...' -> 'X', la cartella utente -> 'Home'."""
-    c = (cwd or "").rstrip("/")
+    c = piattaforma.percorso(cwd).rstrip("/")
     if not c:
         return "Senza cartella"
-    if c.startswith(os.path.expanduser("~")):
+    if piattaforma.comincia(cwd, os.path.expanduser("~")):
         return "Home"
     parti = c.split("/")
+    if c.startswith("//"):  # Windows, cartella di rete: \\\\server\\condivisione
+        return parti[3] if len(parti) > 3 else parti[2]
+    if re.match(r"^[A-Za-z]:", c):
+        return parti[0].upper()
     return parti[2] if parti[1:2] == ["Volumes"] and len(parti) > 2 else (parti[1] if len(parti) > 1 else c)
 
 
@@ -141,7 +151,7 @@ def calore(turni, massimo):
 
 def gruppi():
     try:
-        scopes = json.load(open(os.path.join(BASE, "claude_desktop_config.json")))["preferences"]["epitaxyPrefs"]["dframe-group-scopes"]
+        scopes = json.loads(piattaforma.leggi_testo(os.path.join(BASE, "claude_desktop_config.json")))["preferences"]["epitaxyPrefs"]["dframe-group-scopes"]
     except Exception:
         return {}
     m = {}
@@ -178,10 +188,13 @@ def carica(ore, fissate=(), pers=None):
 
 
 def _carica(ore, fissate=(), pers=None):
+    global BASE, VOLUMI_AREE
+    VOLUMI_AREE = _volumi_aree()  # riletto: si può cambiare senza riavvio
+    BASE = piattaforma.base_claude()  # su Windows può cambiare (aggiornamento dell'app)
     pers = pers or {}
     soglia = time.time() * 1000 - ore * 3600 * 1000
     gmap, righe, visti = gruppi(), [], set()
-    for f in glob.glob(os.path.join(BASE, "claude-code-sessions", "*", "*", "local_*.json")):
+    for f in piattaforma.trova(BASE, "claude-code-sessions", "*", "*", "local_*.json"):
         visti.add(f)
         # le schede pesano ~0,5 MB l'una (configurazione MCP): si salta senza aprirla quella non toccata nel periodo,
         # e si tiene in memoria quella già letta finché il file non cambia
@@ -194,8 +207,7 @@ def _carica(ore, fissate=(), pers=None):
             continue
         if _CACHE.get(f, (None,))[0] != mt:
             try:
-                with open(f) as fh:
-                    d = json.load(fh)
+                d = json.loads(piattaforma.leggi_testo(f))
                 if not isinstance(d, dict):
                     continue
             except Exception:
@@ -269,6 +281,10 @@ def riga(d, soglia, fissate, gmap, pers):
     r["guarda"] = not r["attesa"] and (p.get("status_category") == "review_ready" or bool(azione))
     if (pers or {}).get("criterio") == "cartelle":  # aree = disco o cartella principale, sottogruppi = cartella di lavoro
         r["area"], r["comm"] = chiave_gruppo("d:" + radice(r["cwd"])), nome_cartella(r["cwd"])
+        for pref, ar in VOLUMI_AREE:  # regole di aree.txt
+            if r["cwd"] and piattaforma.comincia(r["cwd"], pref):
+                r["area"] = ar
+                break
     else:  # predefinito, portabile: le aree sono i gruppi della barra laterale di Code
         r["area"] = chiave_gruppo(r["gruppo"]) if r["gruppo"] else "altro"
         r["comm"] = r["gruppo"] or "Recenti"
@@ -360,7 +376,7 @@ def tessera(r, massimo, pers=None):
     ag_l = agenti.per_sessione(r.get("cli", []))  # subagenti delle ultime 24 ore
     ag_n = sum(1 for a in ag_l if a["lavora"])
     if ag_l:
-        ag_d = [{"t": a["tipo"], "m": a["modello"], "c": a["cosa"][:80], "w": a["modo"], "l": a["lavora"],
+        ag_d = [{"t": a["tipo"], "m": a["modello"], "c": a["cosa"][:80] if (pers or {}).get("_locale", True) else "", "w": a["modo"], "l": a["lavora"],
                  "d": int((a["t1"] or 0) - (a["t0"] or 0)), "i": a["inp"] + a["cw"] + a["cr"], "o": a["out"]} for a in ag_l[:30]]
         tok_h += (f'<button class="agb" data-a="{E(json.dumps(ag_d), quote=True)}" title="subagenti di questa sessione nelle ultime 24 ore'
                   f' (al lavoro = scritto negli ultimi 90 s)">&#9881; {str(ag_n) + " al lavoro" if ag_n else len(ag_l)}</button>')
@@ -502,7 +518,7 @@ def mt(x):
     return (f"{x / 1e6:.1f} M" if x >= 1e6 else f"{x / 1e3:.0f} k").replace(".", ",")
 
 
-def pannello_agenti():
+def pannello_agenti(qui=True):
     """Pannello del menu: subagenti per tipo negli ultimi 30 giorni (agenti.py, sola lettura). 07/12/2026."""
     import importlib  # agenti.py modificato dopo l'avvio del server: si ricarica
     mt_a = os.path.getmtime(agenti.__file__)
@@ -529,7 +545,7 @@ def pannello_agenti():
     corpo = ""
     for k in tipi:
         corpo += riga(k, rr[k])
-        if k[0] == "general-purpose":
+        if qui and k[0] == "general-purpose":  # parole delle descrizioni: solo su questo computer
             sott = sorted((x for x in rr if x[0] == "general-purpose" and x[1]), key=lambda x: -rr[x]["n"])
             corpo += "".join(riga(x, rr[x], True) for x in sott[:15])
     ora = datetime.fromtimestamp(st["ora"]).strftime("%H:%M")
@@ -715,6 +731,12 @@ def js_sicuro(x):
     return json.dumps(x, ensure_ascii=False).replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
 
+# interruttore verso la vista Standard (standard.py, bloccata): qui va tutto il nuovo
+VISTA_SW = ('<div style="display:flex;justify-content:flex-end;padding:10px 0 2px;font:13px system-ui,sans-serif">'
+            '<a href="/vista?v=std" style="padding:7px 12px;border:1px solid var(--bd);border-right:0;border-radius:8px 0 0 8px;color:var(--tx2);text-decoration:none">Standard</a>'
+            '<span style="padding:7px 12px;border-radius:0 8px 8px 0;background:#e8b04b;color:#1c1b19;font-weight:600">Sviluppatore</span></div>')
+
+
 def pagina(righe, ore, ordine=None, live=False, fatti=None, fissate=(), calde=12, pers=None):
     ordine, fatti, pers = ordine or {}, fatti or {}, pers or {}
     pers["_ore_c"] = ore
@@ -722,7 +744,7 @@ def pagina(righe, ore, ordine=None, live=False, fatti=None, fissate=(), calde=12
     nomi_p = pers.get("nomi") or {}
     note_p = pers.get("note") or {}
     try:  # sessioni al lavoro adesso (hook di Claude Code, stessa fonte del deck): bordo che pulsa
-        _st = json.load(open(os.path.expanduser("~/claude-status-led/state.json")))
+        _st = json.load(open(os.path.expanduser("~/claude-status-led/state.json"), encoding="utf-8"))
         _lav = {k for k, v in _st.items() if isinstance(v, dict) and v.get("s") == "Y" and time.time() - float(v.get("t") or 0) < 3 * 3600}
     except Exception:
         _lav = set()
@@ -751,7 +773,7 @@ def pagina(righe, ore, ordine=None, live=False, fatti=None, fissate=(), calde=12
     note = {r["id"]: note_p.get(r["id"], "") for r in righe}
     if pers.get("criterio") == "cartelle":  # un'area per disco o cartella principale
         dd = sorted({radice(r["cwd"]) for r in tutte}, key=str.lower)
-        aree = [(chiave_gruppo("d:" + d), d) for d in dd] + [a for a in aree if a[0].startswith("m_")] + [("altro", "Non assegnate")]
+        aree = [(chiave_gruppo("d:" + d), d) for d in dd] + [a for a in AREE if a[0] != "altro" and any(r["area"] == a[0] for r in tutte)] + [a for a in aree if a[0].startswith("m_")] + [("altro", "Non assegnate")]
     else:  # gruppi di Code presenti, poi le aree a mano, in fondo le non assegnate
         gg = sorted({r["gruppo"] for r in tutte if r["gruppo"]}, key=str.lower)
         aree = [(chiave_gruppo(g), g) for g in gg] + [a for a in aree if a[0].startswith("m_")] + [("altro", "Non assegnate")]
@@ -760,6 +782,9 @@ def pagina(righe, ore, ordine=None, live=False, fatti=None, fissate=(), calde=12
         if r["area"] not in chiavi:
             r["area"] = "altro"
     blocchi, nav = [], []
+    # aree di Codex alla pari con quelle di Claude Code (20/12/2026): ogni titolo dice da dove viene; solo da questo Mac
+    ar_cx = []  # le aree di Codex restano nella versione per questo Mac
+    di_cc = ' <span class="orig">- Claude Code</span>' if ar_cx else ""
     for a, nome in in_ordine(aree, lambda x: x[0], ordine.get("aree")):
         nome = nomi_p.get("a:" + a) or nome
         ra = [r for r in righe if r["area"] == a]
@@ -768,7 +793,7 @@ def pagina(righe, ore, ordine=None, live=False, fatti=None, fissate=(), calde=12
         att = sum(r["attesa"] for r in ra)
         ea = E(a, quote=True)
         segno = f' <i title="aspettano te">&#9203; {att}</i>' if att else ""
-        nav.append(f'<a href="#{ea}">{E(nome)} <b>{len(ra)}</b>{segno}</a>')
+        nav.append(f'<a class="a-cc" href="#{ea}">{E(nome)}{di_cc} <b>{len(ra)}</b>{segno}</a>')
         comm = {}
         for r in ra:
             comm.setdefault(r["comm"], []).append(r)
@@ -793,8 +818,14 @@ def pagina(righe, ore, ordine=None, live=False, fatti=None, fissate=(), calde=12
         # pulsante a parte: le f-string annidate con lo stesso apice non si leggono prima di Python 3.12
         btn_el = (f'<button class="tarea live" data-k="{ea}" title="elimina quest&#39;area: le sessioni spostate qui tornano al loro gruppo">&#10005; elimina area</button>'
                   if a.startswith("m_") else "")
-        blocchi.append(f'<section id="{ea}" data-k="{ea}"><h2 draggable="true"><span class="fr">&#9662;</span><span class="tit" data-chiave="a:{ea}">{E(nome)}</span>{btn_el}'
+        blocchi.append(f'<section class="a-cc" id="{ea}" data-k="{ea}"><h2 draggable="true"><span class="fr">&#9662;</span><span class="tit" data-chiave="a:{ea}">{E(nome)}</span>{di_cc}{btn_el}'
                        f'<button class="ed live" data-chiave="a:{ea}" title="rinomina">&#9998;</button></h2>{corpo}</section>')
+    for k, nome, n, att, g in ar_cx:
+        di_cx = ' <span class="orig ox">- Codex</span>'
+        segno = f' <i title="aspettano te">&#9203; {att}</i>' if att else ""
+        nav.append(f'<a class="a-cx" href="#{k}">{E(nome)}{di_cx} <b>{n}</b>{segno}</a>')
+        blocchi.append(f'<section class="a-cx" id="{k}" data-k="{k}"><h2><span class="fr">&#9662;</span><span>{E(nome)}</span>{di_cx}</h2>'
+                       f'<div class="comm solo" data-k="{k}"><h3><span class="fr">&#9662;</span><span>{E(nome)}</span><span>{n} sessioni</span></h3><div class="g">{g}</div></div></section>')
     # fascia WORKING: fissate (sempre) + sessioni con attività nelle ultime `calde` ore; restano anche nel loro gruppo
     ora_ms = time.time() * 1000
     # chi aspetta te c'è sempre, anche se fermo da più di `calde` ore (12/12/2026: restava solo nella sua area)
@@ -803,8 +834,13 @@ def pagina(righe, ore, ordine=None, live=False, fatti=None, fissate=(), calde=12
     hot.sort(key=lambda r: (not r["attesa"], r["ult"] if (r["attesa"] and vecchie) else -r["ult"]))  # prima chi aspetta te, la più recente in alto (come il deck)
     # chi aspetta te sta in cima una per una, fuori dalle famiglie: una figlia in attesa non resta sotto una madre che non aspetta
     hot_att, hot_resto = [r for r in hot if r["attesa"]], [r for r in hot if not r["attesa"]]
-    if hot:
-        blocchi.insert(0, f'<section class="hot" id="working" data-k="working"><h2><span class="fr">&#9662;</span> In corso <span class="nota">chi aspetta te in alto, poi le fissate &#128204; e le attive nelle ultime {calde:g} ore &middot; {len(hot)}</span></h2>'
+    cmd = ""
+    if live:
+        per = [(6, "6 ore"), (12, "12 ore"), (24, "24 ore"), (48, "48 ore"), (72, "3 giorni"), (168, "1 settimana")]
+        cmd = ('<span class="cmd-ic"><select id="calde" title="da quanto tempo: vale per questa fascia">'
+               + "".join(f'<option value="{v}"{" selected" if v == calde else ""}>{t}</option>' for v, t in per) + "</select></span>")
+    if hot or cmd:
+        blocchi.insert(0, f'<section class="hot" id="working" data-k="working"><h2><span class="fr">&#9662;</span> In corso <span class="nota">chi aspetta te in alto, poi le fissate &#128204; e le attive nelle ultime {calde:g} ore &middot; {len(hot)}</span>{cmd}</h2>'
                           f'<div class="g">{"".join(tessera(r, massimo, pers) for r in hot_att)}{albero(hot_resto, massimo, pers)}</div></section>')
     sel = [r for r in tutte if r["id"] in set(pers.get("scelte") or [])] if not scelta else []
     if sel:
@@ -954,10 +990,13 @@ html.t2.t2s #t2bar button,html.t2.t2s #t2bar #cerca{{min-height:26px;padding-top
 #t2sheet{{position:fixed;left:0;right:0;top:auto;bottom:0;max-width:none;border-radius:16px 16px 0 0;padding:16px 14px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -8px 30px rgba(0,0,0,.45)}}
 #t2sheet button,#t2bar button{{min-height:44px;min-width:44px}}
 html.t2 .aree-nav a{{padding:9px 12px}}}}
-</style><script>document.documentElement.classList.add("p2");(function(){{var q=location.search;if(/[?&]t2=1/.test(q))localStorage.setItem("t2","1");if(/[?&]t2=0/.test(q))localStorage.setItem("t2","0");if(localStorage.getItem("t2")!=="0")document.documentElement.classList.add("t2");}})();window.zoomA=function(d){{var z=parseFloat(localStorage.getItem("zoom"))||1;z=d===0?1:Math.min(2.5,Math.max(0.5,Math.round((z+d)*10)/10));localStorage.setItem("zoom",z);document.documentElement.style.zoom=z;document.documentElement.style.setProperty("--zm",z);var e=document.getElementById("zv");if(e)e.textContent=Math.round(z*100)+"%";}};document.documentElement.style.zoom=parseFloat(localStorage.getItem("zoom"))||1;document.documentElement.style.setProperty("--zm",parseFloat(localStorage.getItem("zoom"))||1);document.addEventListener("DOMContentLoaded",function(){{var e=document.getElementById("zv");if(e)e.textContent=Math.round((parseFloat(localStorage.getItem("zoom"))||1)*100)+"%";}});{{if(localStorage.getItem("term")==="1"){{localStorage.setItem("tema","term");localStorage.removeItem("term");}}if(localStorage.getItem("tema")==="term")document.documentElement.classList.add("term");}}/* passo 2 adottato il 03/12/2026: un segnale per tessera, aree in elenco */</script></head><body class="{'' if live else 'statico'}">
+.cmd-ic{{display:inline-flex;gap:6px;margin-left:12px;vertical-align:middle}} .cmd-ic select{{font:600 13px system-ui,sans-serif;min-height:34px;padding:4px 12px;border:1px solid var(--bd);border-radius:8px;background:var(--pan);color:var(--tx);cursor:pointer}}
+@media (max-width:767px){{.cmd-ic{{display:flex;margin:8px 0 0}} .cmd-ic select{{min-height:44px}}}}
+</style><script>addEventListener("DOMContentLoaded",()=>{{const c=document.querySelector(".cmd-ic");if(!c)return;c.addEventListener("click",e=>e.stopPropagation());c.querySelector("#calde").onchange=e=>{{document.cookie="calde="+e.target.value+";path=/;max-age=31536000;SameSite=Strict";location.reload();}};}});document.documentElement.classList.add("p2");(function(){{var q=location.search;if(/[?&]t2=1/.test(q))localStorage.setItem("t2","1");if(/[?&]t2=0/.test(q))localStorage.setItem("t2","0");if(localStorage.getItem("t2")!=="0")document.documentElement.classList.add("t2");}})();window.zoomA=function(d){{var z=parseFloat(localStorage.getItem("zoom"))||1;z=d===0?1:Math.min(2.5,Math.max(0.5,Math.round((z+d)*10)/10));localStorage.setItem("zoom",z);document.documentElement.style.zoom=z;document.documentElement.style.setProperty("--zm",z);var e=document.getElementById("zv");if(e)e.textContent=Math.round(z*100)+"%";}};document.documentElement.style.zoom=parseFloat(localStorage.getItem("zoom"))||1;document.documentElement.style.setProperty("--zm",parseFloat(localStorage.getItem("zoom"))||1);document.addEventListener("DOMContentLoaded",function(){{var e=document.getElementById("zv");if(e)e.textContent=Math.round((parseFloat(localStorage.getItem("zoom"))||1)*100)+"%";}});{{if(localStorage.getItem("term")==="1"){{localStorage.setItem("tema","term");localStorage.removeItem("term");}}if(localStorage.getItem("tema")==="term")document.documentElement.classList.add("term");}}/* passo 2 adottato il 03/12/2026: un segnale per tessera, aree in elenco */</script></head><body class="{'' if live else 'statico'}">
+{VISTA_SW if live else ''}
 <header><h1>&#10095; cruscotto daily</h1><span id="ora"></span><span class="per">periodo: <select id="per"><option value="6">6 ore</option><option value="12">12 ore</option><option value="24">24 ore</option><option value="48">48 ore</option><option value="72">72 ore</option><option value="168">1 settimana</option><option value="720">1 mese</option><option value="2160">3 mesi</option><option value="4320">6 mesi</option><option value="dal">dal giorno...</option></select><input type="date" id="dal" class="hide"> &middot; aggiornato {gen}</span>
 {AUDIO_LINK}<span><span class="k">{len(righe)}</span> sessioni</span><span id="aspettano" role="button" tabindex="0" style="cursor:pointer" title="mostra solo chi aspetta te (di nuovo per tutte)"><span class="k a">{tot}</span> aspettano te</span></header>
-<nav><input id="cerca" type="search" placeholder="cerca..."><button id="fa" title="nasconde le sessioni che non aspettano niente da te">&#9203; solo chi aspetta me</button><button id="agf" title="mostra solo le sessioni con subagenti al lavoro">&#9881; <span id="agn">0</span> agenti al lavoro</button><button id="solosel" title="mostra solo le sessioni della tua selezione (opzioni &rarr; scegli sessioni)">&#9745; solo le mie spuntate</button><button id="agg" title="ricarica adesso i dati delle sessioni">&#8635; aggiorna</button><span class="zoom" title="dimensione del testo su questo dispositivo (resta salvata)"><button onclick="zoomA(-0.1)">A&minus;</button><button id="zv" onclick="zoomA(0)" title="torna al 100%">100%</button><button onclick="zoomA(0.1)">A+</button></span><button id="men" title="opzioni, legenda, copie">&#9776; menu</button><span id="menu" class="hide"><button id="opz" title="viste, ordine, raggruppamento, finestre, tema">&#9881; opzioni</button><button id="leg" title="cosa vogliono dire colori e segni">&#9432; legenda</button><button id="cons" title="token consumati nel periodo scelto, per sessione e per gruppo">&#128202; consumi</button><button id="agm" title="subagenti per tipo negli ultimi 30 giorni: lanci, token, durata, esiti">&#9881; agenti</button>{'<button id="cop" title="copie dei dati sul NAS, solo da questo Mac">&#128450; copie</button>' if (pers or {}).get('_locale') else ''}</span><div id="legenda" class="hide"><p><b>Bordo della tessera</b>: <span class="lg" style="border-color:var(--cv)"></span> verde = da approvare &middot; <span class="lg" style="border-color:var(--cg)"></span> giallo = attende una tua risposta &middot; senza colore con &#9203; 2 h = ferma su un&#39;azione tua da 2 ore &middot; <span class="ta nvt">da guardare</span> = risultato nuovo non ancora aperto</p><p><b>Anelli</b>: <span class="lg" style="outline:2px solid var(--cp);outline-offset:2px"></span> viola = evidenziata da te &middot; <span class="lg" style="outline:2px solid var(--ca);outline-offset:2px"></span> azzurro = segnalata da Claude (la &#10005; la toglie)</p><p><b>Segni</b>: &#128204; fissata &middot; &#128421; finestra aperta &middot; &#9684; token del periodo (clic: radiografia) &middot; frecce = sessione avviata da quella sopra &middot; &#9881; subagenti della sessione nelle ultime 24 ore, "al lavoro" se scritti negli ultimi 90 s (clic: elenco)</p><p><b>In corso</b>: chi aspetta te (da più tempo in alto), poi fissate e attive nelle ultime 12 ore &middot; sotto, le aree &middot; colori, lampeggio e segnali tecnici (cache, contesto) in opzioni &middot; striscia rossa con la percentuale = contesto oltre l&#39;85% della soglia di compattazione (si vede sempre)</p></div><div id="pcons" class="hide">{pann_c}</div><div id="pagt" class="hide">{pannello_agenti()}</div><div id="pcopie" class="hide">{'<section id="copie" class="chiuso" data-k="copie"><h2><span class="fr">&#9662;</span> Copie <span class="nota">riservato a questo Mac &middot; copia snella giornaliera sul NAS</span></h2><div id="copie-l" class="nota-c">clic sul titolo per vedere le copie</div></section>' if (pers or {}).get("_locale") else ''}</div><div id="opzioni" class="hide"><span class="vis">vista: <button data-v="min">&#9776; compatta</button><button data-v="med">&#9638; riepilogo</button><button data-v="full">&#9707; tutto</button></span><span class="ord">ordina: <select id="ord"><option value="u-">recenti in alto</option><option value="u+">vecchie in alto</option><option value="az">alfabetico A&rarr;Z</option><option value="man">a mano (trascinamento)</option><option value="a">in attesa prima</option></select></span><span class="crit">raggruppa per: <select id="crit" class="live"><option value="code">gruppi di Code</option><option value="cartelle">cartella di lavoro</option><option value="scelta">scelta mia</option></select> <button id="scegli" class="live" title="spunta le sessioni da mostrare nella vista scelta mia">&#9745; scegli sessioni</button></span><div id="albsel" class="hide"></div><span class="fin">finestre Claude: <select id="fmod" title="come disporle"><option value="auto">automatica</option><option value="principale">principale grande + altre</option><option value="colonne">colonne affiancate</option><option value="griglia">griglia</option></select> <button data-n="2">2</button><button data-n="3">3</button><button data-n="4">4</button><button data-n="6">6</button><button data-n="0">tutte</button> <i id="fn"></i></span><button id="nuova" class="live" title="crea un'area tua">+ area</button><button id="sopra" title="tiene il cruscotto sopra le altre finestre (solo nell'app Cruscotto Daily)">&#128204; sempre sopra</button><span class="segn">segnali: <label title="da approvare"><input type="color" data-var="--cv"> verde <input type="checkbox" data-bl="v"> lampeggia</label><label title="attende risposta"><input type="color" data-var="--cg"> giallo <input type="checkbox" data-bl="g"> lampeggia</label><label title="segnalata da Claude"><input type="color" data-var="--ca"> azzurro <input type="checkbox" data-bl="a"> lampeggia</label><label title="evidenziata da te"><input type="color" data-var="--cp"> viola <input type="checkbox" data-bl="p"> lampeggia</label><button id="ripr" title="colori e lampeggio predefiniti">ripristina predefiniti</button></span><label class="tecl" title="triangolo della cache dei prompt e striscia colorata del contesto: azzurro fino a met&agrave; della soglia di compattazione, ocra verso l&#39;80%, rosso vicino al 100%"><input type="checkbox" id="tec"> mostra segnali tecnici</label><span class="tema">tema: <button data-m="scuro" title="scuro">&#9789;</button><button data-m="chiaro" title="chiaro">&#9728;</button><button data-m="sistema" title="come il sistema">&#9680;</button><button data-m="term" title="terminale">&gt;_</button></span></div><div class="aree-nav">{"".join(nav)}</div></nav>
+<nav><input id="cerca" type="search" placeholder="cerca..."><button id="fa" title="nasconde le sessioni che non aspettano niente da te">&#9203; solo chi aspetta me</button><button id="agf" title="mostra solo le sessioni con subagenti al lavoro">&#9881; <span id="agn">0</span> agenti al lavoro</button><button id="solosel" title="mostra solo le sessioni della tua selezione (opzioni &rarr; scegli sessioni)">&#9745; solo le mie spuntate</button><button id="agg" title="ricarica adesso i dati delle sessioni">&#8635; aggiorna</button><span class="zoom" title="dimensione del testo su questo dispositivo (resta salvata)"><button onclick="zoomA(-0.1)">A&minus;</button><button id="zv" onclick="zoomA(0)" title="torna al 100%">100%</button><button onclick="zoomA(0.1)">A+</button></span><button id="men" title="opzioni, legenda, copie">&#9776; menu</button><span id="menu" class="hide"><button id="opz" title="viste, ordine, raggruppamento, finestre, tema">&#9881; opzioni</button><button id="leg" title="cosa vogliono dire colori e segni">&#9432; legenda</button><button id="cons" title="token consumati nel periodo scelto, per sessione e per gruppo">&#128202; consumi</button><button id="agm" title="subagenti per tipo negli ultimi 30 giorni: lanci, token, durata, esiti">&#9881; agenti</button>{'<button id="cop" title="copie dei dati sul NAS, solo da questo Mac">&#128450; copie</button>' if (pers or {}).get('_locale') else ''}</span><div id="legenda" class="hide"><p><b>Bordo della tessera</b>: <span class="lg" style="border-color:var(--cv)"></span> verde = da approvare &middot; <span class="lg" style="border-color:var(--cg)"></span> giallo = attende una tua risposta &middot; senza colore con &#9203; 2 h = ferma su un&#39;azione tua da 2 ore &middot; <span class="ta nvt">da guardare</span> = risultato nuovo non ancora aperto</p><p><b>Anelli</b>: <span class="lg" style="outline:2px solid var(--cp);outline-offset:2px"></span> viola = evidenziata da te &middot; <span class="lg" style="outline:2px solid var(--ca);outline-offset:2px"></span> azzurro = segnalata da Claude (la &#10005; la toglie)</p><p><b>Segni</b>: &#128204; fissata &middot; &#128421; finestra aperta &middot; &#9684; token del periodo (clic: radiografia) &middot; frecce = sessione avviata da quella sopra &middot; &#9881; subagenti della sessione nelle ultime 24 ore, "al lavoro" se scritti negli ultimi 90 s (clic: elenco)</p><p><b>In corso</b>: chi aspetta te (da più tempo in alto), poi fissate e attive nelle ultime 12 ore &middot; sotto, le aree &middot; colori, lampeggio e segnali tecnici (cache, contesto) in opzioni &middot; striscia rossa con la percentuale = contesto oltre l&#39;85% della soglia di compattazione (si vede sempre)</p></div><div id="pcons" class="hide">{pann_c}</div><div id="pagt" class="hide">{pannello_agenti(pers.get("_locale", True))}</div><div id="pcopie" class="hide">{'<section id="copie" class="chiuso" data-k="copie"><h2><span class="fr">&#9662;</span> Copie <span class="nota">riservato a questo Mac &middot; copia snella giornaliera sul NAS</span></h2><div id="copie-l" class="nota-c">clic sul titolo per vedere le copie</div></section>' if (pers or {}).get("_locale") else ''}</div><div id="opzioni" class="hide"><span class="vis">vista: <button data-v="min">&#9776; compatta</button><button data-v="med">&#9638; riepilogo</button><button data-v="full">&#9707; tutto</button></span><span class="ord">ordina: <select id="ord"><option value="u-">recenti in alto</option><option value="u+">vecchie in alto</option><option value="az">alfabetico A&rarr;Z</option><option value="man">a mano (trascinamento)</option><option value="a">in attesa prima</option></select></span><span class="crit">raggruppa per: <select id="crit" class="live"><option value="code">gruppi di Code</option><option value="cartelle">cartella di lavoro</option><option value="scelta">scelta mia</option></select> <button id="scegli" class="live" title="spunta le sessioni da mostrare nella vista scelta mia">&#9745; scegli sessioni</button></span><div id="albsel" class="hide"></div><span class="fin">finestre Claude: <select id="fmod" title="come disporle"><option value="auto">automatica</option><option value="principale">principale grande + altre</option><option value="colonne">colonne affiancate</option><option value="griglia">griglia</option></select> <button data-n="2">2</button><button data-n="3">3</button><button data-n="4">4</button><button data-n="6">6</button><button data-n="0">tutte</button> <i id="fn"></i></span><button id="nuova" class="live" title="crea un'area tua">+ area</button><button id="sopra" title="tiene il cruscotto sopra le altre finestre (solo nell'app Cruscotto Daily)">&#128204; sempre sopra</button><span class="segn">segnali: <label title="da approvare"><input type="color" data-var="--cv"> verde <input type="checkbox" data-bl="v"> lampeggia</label><label title="attende risposta"><input type="color" data-var="--cg"> giallo <input type="checkbox" data-bl="g"> lampeggia</label><label title="segnalata da Claude"><input type="color" data-var="--ca"> azzurro <input type="checkbox" data-bl="a"> lampeggia</label><label title="evidenziata da te"><input type="color" data-var="--cp"> viola <input type="checkbox" data-bl="p"> lampeggia</label><button id="ripr" title="colori e lampeggio predefiniti">ripristina predefiniti</button></span><label class="tecl" title="triangolo della cache dei prompt e striscia colorata del contesto: azzurro fino a met&agrave; della soglia di compattazione, ocra verso l&#39;80%, rosso vicino al 100%"><input type="checkbox" id="tec"> mostra segnali tecnici</label><span class="tema">tema: <button data-m="scuro" title="scuro">&#9789;</button><button data-m="chiaro" title="chiaro">&#9728;</button><button data-m="sistema" title="come il sistema">&#9680;</button><button data-m="term" title="terminale">&gt;_</button></span></div><div class="aree-nav">{"".join(nav)}</div></nav>
 {"".join(blocchi)}
 <div id="avviso"></div>{RX_HTML}
 
@@ -1011,7 +1050,7 @@ document.getElementById("avviso").onclick=e=>e.currentTarget.classList.remove("o
 cache();setInterval(cache,15000);
 // --- ordinamento ---
 document.querySelectorAll(".ramo").forEach(r=>{{const x=r.firstElementChild;if(x)["u","a","tt","i","n"].forEach(k=>{{if(x.dataset[k]!=null)r.dataset[k]=x.dataset[k];}});}});
-let ORD_MAC={js_sicuro((pers or {}).get("ordine_vista") if (pers or {}).get("ordine_vista") in ("u-", "u+", "az", "man", "a") else "")};
+const INCERTO={"true" if (pers or {}).get("_incerto") else "false"};let ORD_MAC={js_sicuro((pers or {}).get("ordine_vista") if (pers or {}).get("ordine_vista") in ("u-", "u+", "az", "man", "a") else "")};
 // ultima attivita' di un blocco = la piu' recente fra tutte le sessioni che contiene (figlie comprese)
 const um=el=>Math.max(Number(el.dataset.u)||0,...[...el.querySelectorAll(".t")].map(t=>Number(t.dataset.u)||0));
 document.querySelectorAll("section[data-k]:not(.hot),.comm").forEach((x,i)=>x.dataset.i0=i);
@@ -1025,7 +1064,7 @@ testa.concat(tt).forEach(t=>g.appendChild(t));}});
 const blocchi=(xx)=>{{if(!xx.length)return;const p=xx[0].parentElement,dopo=xx[xx.length-1].nextSibling;xx.sort((a,b)=>cron?sg*(um(b)-um(a)):a.dataset.i0-b.dataset.i0);xx.forEach(x=>p.insertBefore(x,dopo));}};
 document.querySelectorAll("section[data-k]:not(.hot)").forEach(s=>blocchi([...s.children].filter(x=>x.matches(".comm"))));
 const ss=[...document.querySelectorAll("section[data-k]:not(.hot)")];const pp=new Set(ss.map(x=>x.parentElement));pp.forEach(p=>blocchi(ss.filter(x=>x.parentElement===p)));
-if(LIVE&&LOC&&m!==ORD_MAC){{ORD_MAC=m;post("/personalizza",{{tipo:"ordine",valore:m}}).catch(()=>{{}});}}  // lo Stream Deck segue l'ordine scelto qui
+if(LIVE&&LOC&&!INCERTO&&m!==ORD_MAC){{ORD_MAC=m;post("/personalizza",{{tipo:"ordine",valore:m}}).catch(()=>{{}});}}  // lo Stream Deck segue l'ordine scelto qui
 localStorage.setItem("ord",m);}}
 document.querySelectorAll(".fam").forEach(f=>{{const v=f.querySelector(".t");f.dataset.i=v?v.dataset.i:0;}});
 const so=document.getElementById("ord");const om=LOC&&ORD_MAC?ORD_MAC:localStorage.getItem("ord");so.value=["u-","u+","az","man","a"].includes(om)?om:"u-";so.onchange=()=>ordina(so.value);ordina(so.value);
@@ -1185,7 +1224,10 @@ const nt=document.createElement("button");nt.textContent="← testata di prima";
 nav.prepend(bar);bar.after(sh);sh.after(hdr);
 const an=nav.querySelector(".aree-nav");if(an){{[...an.children].filter(a=>a.querySelector("i")).reverse().forEach(a=>an.prepend(a));}}
 const chiudi=()=>{{sh.classList.remove("ap");hdr.classList.remove("ap");}};
-pi.onclick=e=>{{e.stopPropagation();hdr.classList.remove("ap");sh.classList.toggle("ap");}};
+const PAN=["opzioni","legenda","pcons","pagt","pcopie"],aperti=()=>PAN.map($).filter(p=>p&&!p.classList.contains("hide"));
+const segno=()=>{{const a=sh.classList.contains("ap")||aperti().length>0;pi.textContent=a?"✕":"⋯";pi.setAttribute("aria-expanded",a);pi.title=a?"chiudi il menu":"apri il menu: filtri, zoom, opzioni, legenda, consumi, agenti";}};
+pi.onclick=e=>{{e.stopPropagation();hdr.classList.remove("ap");const a=aperti();if(a.length||sh.classList.contains("ap")){{a.forEach(p=>p.classList.add("hide"));sh.classList.remove("ap");}}else sh.classList.add("ap");}};
+{{const ob=new MutationObserver(segno);[sh,...PAN.map($).filter(Boolean)].forEach(x=>ob.observe(x,{{attributes:true,attributeFilter:["class"]}}));segno();}}
 st.onclick=e=>{{e.stopPropagation();sh.classList.remove("ap");hdr.classList.toggle("ap");}};
 sh.addEventListener("click",e=>{{const b=e.target.closest("button");if(b&&!b.closest(".zoom"))sh.classList.remove("ap");}});
 document.addEventListener("click",e=>{{if(!e.target.closest("#t2sheet,#t2bar,header"))chiudi();}});
@@ -1209,9 +1251,9 @@ def main():
     os.makedirs(cart, exist_ok=True)
     testo = pagina(righe, a.ore)  # prima la pagina intera, poi la scrittura: un errore non cancella l'ultima copia buona
     tmp = a.out + ".tmp"
-    with open(tmp, "w") as f:
+    with open(tmp, "w", encoding="utf-8") as f:
         f.write(testo)
-    os.replace(tmp, a.out)
+    piattaforma.sostituisci(tmp, a.out)
     print(f"{a.out}: {len(righe)} sessioni, {sum(r['attesa'] for r in righe)} in attesa")
 
 

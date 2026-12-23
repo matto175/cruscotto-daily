@@ -12,6 +12,8 @@ I subagenti (<uuid>/subagents/*.jsonl) si contano a parte, uno per riga, con il 
 import glob, json, os, re, time
 from datetime import datetime
 
+import piattaforma  # noqa: E402
+
 RADICE = os.path.expanduser("~/.claude/projects")
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _CACHE = {}
@@ -93,7 +95,7 @@ def _analizza(path, da, a):
     ordine = []
     turni = []          # [etichetta, ts]
     ult_ts, compatta, primo = None, False, True
-    with open(path, "rb") as fh:
+    with piattaforma.apri_byte(path) as fh:
         for riga in fh:
             if b'"type":"' not in riga[:2000] and b'"type": "' not in riga[:2000]:
                 continue
@@ -199,14 +201,14 @@ def _analizza(path, da, a):
 
 
 def _file_di(uuid):
-    princ = glob.glob(os.path.join(RADICE, "*", uuid + ".jsonl"))
-    sub = glob.glob(os.path.join(RADICE, "*", uuid, "subagents", "*.jsonl"))
+    princ = piattaforma.trova(RADICE, "*", uuid + ".jsonl")
+    sub = piattaforma.trova(RADICE, "*", uuid, "subagents", "*.jsonl")
     return princ, sub
 
 
 def _meta(f):
     try:
-        return json.load(open(f[:-6] + ".meta.json"))
+        return json.load(piattaforma.apri_byte(f[:-6] + ".meta.json"))
     except Exception:
         return {}
 

@@ -7,6 +7,8 @@ più la durata indicata da cache_creation (ephemeral_1h / ephemeral_5m). È una 
 import re, glob, time, json, os
 from datetime import datetime
 
+import piattaforma  # noqa: E402
+
 PROGETTI = os.path.expanduser("~/.claude/projects")
 _MEMO = {}   # percorso -> (mtime, risultato)
 _DOVE = {}   # cliSessionId -> percorso
@@ -23,7 +25,7 @@ def _trova(cli):
         return p
     if isinstance(p, float) and time.time() - p < 300:  # cercato da poco e non trovato
         return None
-    hit = glob.glob(os.path.join(PROGETTI, "*", cli + ".jsonl"))
+    hit = piattaforma.trova(PROGETTI, "*", cli + ".jsonl")
     _DOVE[cli] = hit[0] if hit else time.time()
     return hit[0] if hit else None
 
@@ -40,8 +42,8 @@ def progetto(cli):
     nome = ""
     if p:
         try:
-            with open(p, encoding="utf-8", errors="replace") as f:
-                m = re.search(r'Project: \\"(.{1,80}?)\\" \(id: `chan_', f.read(600000))
+            with piattaforma.apri_byte(p) as f:
+                m = re.search(r'Project: \\"(.{1,80}?)\\" \(id: `chan_', f.read(600000).decode("utf-8", "replace"))
             nome = m.group(1) if m else ""
         except OSError:
             return ""
@@ -62,7 +64,7 @@ def scadenza(cli):
         mt = os.path.getmtime(p)
         if _MEMO.get(p, (None,))[0] == mt:
             return _MEMO[p][1]
-        with open(p, "rb") as f:
+        with piattaforma.apri_byte(p) as f:
             f.seek(0, 2)
             n = f.tell()
             f.seek(max(0, n - 400_000))
@@ -111,7 +113,7 @@ def contesto(cli):
         mt = os.path.getmtime(p)
         if _CTX.get(p, (None,))[0] == mt:
             return _CTX[p][1]
-        with open(p, "rb") as f:
+        with piattaforma.apri_byte(p) as f:
             f.seek(0, 2)
             n = f.tell()
             f.seek(max(0, n - 400_000))

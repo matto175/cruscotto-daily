@@ -1,4 +1,4 @@
-# Cruscotto Daily | rev 0005
+# Cruscotto Daily | rev 0008
 
 Quadro delle sessioni di Claude Code (app desktop per Mac e Windows): una tessera per sessione, divise per area
 e commessa, con ⏳ e il tempo di attesa sulle sessioni che aspettano te.
@@ -31,13 +31,17 @@ presente con gli Strumenti da riga di comando: `xcode-select --install`). Con il
 (Strumenti da riga di comando) i due piccoli programmi `avvio` e `nuova_finestra` si compilano dal sorgente.
 
 ## Due viste
-- **Standard** (quella che si apre): solo l'essenziale. Chi aspetta te, con la domanda e al massimo due pulsanti, e chi è al lavoro. Il suo aspetto non cambia con gli aggiornamenti.
-- **Sviluppatore**: tutto il resto, descritto in "Uso". Le novità arrivano solo qui.
+- **Standard** (quella che si apre): solo le caselle. Per ogni sessione la commessa, il titolo, da quanto aspetta e, se è una figlia, qual è la sua principale. Due pulsanti: Apri e Chiudi (con Annulla).
+- **Sviluppatore**: le stesse caselle con la richiesta della sessione, la ricerca, la vista "Per commessa" e il Menu con gli strumenti. Le novità arrivano solo qui.
+- Se aspettano sia una figlia sia la sua principale vedi solo la figlia: la casella dice che aspetta anche la principale.
+- Chiudi toglie la casella finché la sessione non scrive di nuovo; non tocca la sessione. Le chiuse si rivedono da Menu > "Mostra anche le chiuse".
+- Le pagine del Menu (Saggi, Consumi, Agenti, Copie) hanno lo stesso aspetto della vista Sviluppatore, con il tema e la dimensione del testo scelti nel Menu. Saggi e Copie si aprono solo da questo computer; Copie compare se `copie.txt` indica una cartella.
 L'interruttore è in alto nelle due viste; ogni browser ricorda la sua scelta. Se la vista Sviluppatore ha un guasto, si apre la Standard con un avviso.
-I pulsanti della Standard aprono la sessione: la risposta la scrivi tu nell'app Claude. "Al lavoro" vuol dire che la sessione ha scritto qualcosa negli ultimi 90 secondi.
+La risposta la scrivi sempre tu nell'app Claude. "Al lavoro" vuol dire che la sessione ha scritto qualcosa negli ultimi 90 secondi.
 Per chi modifica il codice: `python3 prova_standard.py` controlla che la Standard sia rimasta quella approvata (`standard.lock`).
 
-## Uso (vista Sviluppatore)
+## Pagina di prima (Menu > Altro)
+La pagina completa delle versioni precedenti resta disponibile, con aree, ordine, finestre e opzioni. Le istruzioni che seguono riguardano quella.
 - "📌 sempre sopra": il cruscotto resta sopra le altre finestre. Un clic sull'icona nel Dock lo riporta davanti.
 - "↻ aggiorna" (blu) ricarica subito; opzioni, legenda, consumi e copie stanno nel "☰ menu" e diventano celesti quando sono aperti.
 - In testa "In corso": prima chi aspetta te (la più recente in alto), poi le fissate e le attive nelle ultime 12 ore; restano anche nel loro gruppo.

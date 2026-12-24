@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Server locale del Cruscotto Daily (servizio launchd com.dai.cruscotto), rev0006. Zero token: legge solo i metadati dell'app.
+"""Server locale del Cruscotto Daily (servizio launchd com.dai.cruscotto), rev0008. Zero token: legge solo i metadati dell'app.
 
 - GET  /              pagina del cruscotto, rigenerata a ogni richiesta (?ore=, predefinita 48)
 - GET  /finestre      titoli delle finestre Claude aperte (sola lettura)
@@ -31,6 +31,9 @@ import consumi_cr  # noqa: E402
 import piattaforma  # noqa: E402
 import radiografia  # noqa: E402
 import standard  # noqa: E402  vista Standard: pagina a sé, bloccata
+import elenco  # noqa: E402  dati già ragionati per le due viste
+import riordino  # noqa: E402  vista Sviluppatore: una lista sola
+import strumenti  # noqa: E402  pagine del Menu con lo stesso aspetto
 import bottoni  # noqa: E402
 
 QUI = os.path.dirname(os.path.abspath(__file__))
@@ -44,6 +47,7 @@ SOPRA = os.path.join(QUI, "sopra.txt")
 REGISTRO = os.path.join(QUI, "server.err.log")
 PORTA = int(os.environ.get("CRUSCOTTO_PORTA", "8765"))
 ID_OK = re.compile(r"^local_[0-9a-fA-F-]{8,64}$")
+ID_CHIUDI = re.compile(r"^(?:local|cx)_[0-9a-fA-F-]{8,64}$")  # si chiudono anche le chat di Codex, solo nel Cruscotto
 MAX_CORPO = 1_000_000
 BLOCCO = threading.RLock()
 AVVIO = int(time.time())
@@ -516,7 +520,7 @@ _MT = {}
 def ricarica_moduli():
     """Se cruscotto.py o cache_ia.py sono cambiati sul disco, li ricarica: niente riavvio del servizio."""
     import importlib
-    for m in (cruscotto.cache_ia, cruscotto, standard):
+    for m in (cruscotto.cache_ia, cruscotto, elenco, standard, riordino, strumenti):
         try:
             t = os.path.getmtime(m.__file__)
             if _MT.setdefault(m.__name__, t) != t:
@@ -526,40 +530,45 @@ def ricarica_moduli():
             log("ricarica " + m.__name__ + ": " + traceback.format_exc())
 
 
-def scritto_ora(cli):
-    """Al lavoro = conversazione scritta negli ultimi 90 secondi (dove non c'è il segnale degli hook)."""
-    p = cruscotto.cache_ia._trova(cli)
-    try:
-        return bool(p) and time.time() - os.path.getmtime(p) < 90
-    except OSError:
-        return False
+def ore_calde(cookie):
+    m = re.search(r"(?:^|;\s*)calde=(6|12|24|48|72|168)(?:;|$)", cookie or "")
+    return int(m[1]) if m else 12
 
 
-def corpo_standard():
-    """Dati della vista Standard. Un guasto su una sessione la lascia senza pulsanti, non toglie la pagina."""
-    fatti = leggi(FATTI, {}, dict)
-    pers = leggi(PERS, {}, dict)
+def dati_viste(ore, calde, codex):
+    """Le due viste partono dagli stessi dati: stesso numero, stesse sessioni."""
+    return elenco.dati(ore, calde, leggi(PERS, {}, dict), leggi(FATTI, {}, dict), codex)
+
+
+def corpo_standard(codex=True):
+    d = dati_viste(ORE_PAGINA[0], 12, codex)
+    return standard.corpo(d["voci"], d["nota"] if "non verificabil" in d["nota"] and "approvazioni" not in d["nota"] else "")
+
+
+def voci_menu():
+    """(strumenti, altro) davvero presenti: un modulo che manca non lascia una voce morta."""
+    c = lambda f: os.path.exists(os.path.join(QUI, f))
+    st = [(u, n) for u, n, f in (("/audio", "Audio", "audio.py"), ("/anello", "Anello", "anello.py"), ("/saggi.html", "Saggi", "saggi.py")) if c(f)]
+    st += [("/consumi.html", "Consumi"), ("/agenti.html", "Agenti")] + ([("/copie.html", "Copie")] if righe_conf("copie.txt") else [])
+    return st, ([("/manuale.html", "Manuale")] if os.path.exists(MANUALE) else []) + [("/completa", "Pagina di prima")]
+
+
+def vestita(pagina, qui, da_qui=True):
+    """Aspetto comune delle pagine del Menu; un guasto qui lascia la pagina com'era."""
     try:
-        st = leggi(os.path.expanduser("~/claude-status-led/state.json"), {}, dict)
-        lav = {k for k, v in st.items() if isinstance(v, dict) and v.get("s") == "Y" and time.time() - float(v.get("t") or 0) < 3 * 3600}
+        ricarica_moduli()
+        return strumenti.vesti(pagina, qui, barra_strumenti(da_qui))
     except Exception:
-        lav = set()
-    attese, lavoro = [], []
-    for r in sorted(cruscotto.carica(48, [], pers), key=lambda r: -r["ult"]):
-        f = fatti.get(r["id"])
-        fatto = isinstance(f, (int, float)) and int(r["ult"]) <= f
-        v = {"id": r["id"], "titolo": r.get("titolo"), "ms": r["ult"]}
-        if r.get("attesa") and not fatto:
-            try:
-                b = bottoni.leggi(r.get("cli")) or {}
-            except Exception:
-                b = {}
-            opz = (b.get("opzioni") or [])[:2]
-            v.update(tipo=cruscotto.tipo_attesa(r), opzioni=opz, domanda=(b.get("ask") if opz else "") or r.get("azione"))
-            attese.append(v)
-        elif any(c in lav or scritto_ora(c) for c in r.get("cli") or []):
-            lavoro.append(v)
-    return standard.corpo(attese, lavoro)
+        log("strumenti: " + traceback.format_exc())
+        return pagina
+
+
+def barra_strumenti(da_qui=True):
+    """Da un altro computer si vedono solo le pagine che da lì si aprono."""
+    st, altro = voci_menu()
+    if not da_qui:
+        return [v for v in st if v[0] in ("/audio", "/consumi.html", "/agenti.html")]
+    return st + [v for v in altro if v[0] == "/manuale.html"]
 
 
 class H(BaseHTTPRequestHandler):
@@ -801,11 +810,11 @@ class H(BaseHTTPRequestHandler):
                     t = f.read()
             except OSError:
                 return self.rispondi(404, "manualetto non ancora generato: python3 manuale/genera.py --uscita manuale/manuale.html".encode(), "text/plain; charset=utf-8")
-            return self.rispondi(200, t.replace('<h1>', '<p><a href="/" style="color:inherit">&larr; cruscotto</a></p><h1>', 1).encode(), "text/html; charset=utf-8")
+            return self.rispondi(200, piattaforma.adatta(vestita(t.replace('<h1>', '<p><a href="/" style="color:inherit">&larr; cruscotto</a></p><h1>', 1), u.path)).encode(), "text/html; charset=utf-8")
         if u.path == "/saggi.html":  # pagina Saggi (dal menu del cruscotto), solo da questo Mac
             if not locale(self.client_address[0]):
                 return self.rispondi(403, b"saggi: solo da questo Mac")
-            return self.rispondi(200, piattaforma.adatta(cruscotto.pagina_saggi()).encode(), "text/html; charset=utf-8")
+            return self.rispondi(200, piattaforma.adatta(vestita(cruscotto.pagina_saggi(), u.path)).encode(), "text/html; charset=utf-8")
         if u.path == "/saggi":  # pannello Saggi: cosa fanno Codex e Antigravity (solo da questo Mac: mostra nomi di cartelle)
             if not locale(self.client_address[0]):
                 return self.rispondi(403, b"saggi: solo da questo Mac")
@@ -835,7 +844,7 @@ class H(BaseHTTPRequestHandler):
             if not locale(self.client_address[0]):  # vista amministrativa: progetti, permessi e registro solo da questo Mac
                 return self.rispondi(403, b"Anello: solo da questo Mac")
             if u.path == "/anello":
-                return self.rispondi(200, anello.pagina().encode(), "text/html; charset=utf-8")
+                return self.rispondi(200, vestita(anello.pagina(), u.path).encode(), "text/html; charset=utf-8")
             if u.path == "/anello.json":
                 return self.rispondi(200, anello.stato_json().encode(), "application/json")
             v = lambda k: q.get(k, [""])[0][:300]
@@ -853,7 +862,7 @@ class H(BaseHTTPRequestHandler):
             except ImportError:
                 return self.rispondi(404, b"pannello audio non installato su questo Mac")
             if u.path == "/audio":
-                return self.rispondi(200, audio.pagina().encode(), "text/html; charset=utf-8")
+                return self.rispondi(200, vestita(audio.pagina(), u.path, locale(self.client_address[0])).encode(), "text/html; charset=utf-8")
             if u.path == "/audio.json":
                 return self.rispondi(200, audio.stato_json().encode(), "application/json")
             n = q.get("n", [""])[0][:200]
@@ -868,7 +877,30 @@ class H(BaseHTTPRequestHandler):
             return self.end_headers()
         if u.path == "/standard/corpo":
             ricarica_moduli()
-            return self.rispondi(200, corpo_standard().encode(), "text/html; charset=utf-8")
+            return self.rispondi(200, corpo_standard(locale(self.client_address[0])).encode(), "text/html; charset=utf-8")
+        if u.path == "/riordino.json":
+            ricarica_moduli()
+            d = dati_viste(self.periodo(q), ore_calde(self.headers.get("Cookie")), locale(self.client_address[0]))
+            return self.rispondi(200, json.dumps(d, ensure_ascii=False).encode(), "application/json")
+        if u.path in ("/consumi.html", "/agenti.html", "/copie.html"):  # prima erano pannelli della pagina di prima
+            ricarica_moduli()
+            voci = barra_strumenti(locale(self.client_address[0]))
+            if u.path == "/copie.html":
+                if not locale(self.client_address[0]):
+                    return self.rispondi(403, b"copie: solo da questo Mac")
+                el = elenco_copie()
+                t = strumenti.copie(COPIE, el, voci)
+            elif u.path == "/agenti.html":
+                t = strumenti.agenti(cruscotto, voci, locale(self.client_address[0]))
+            else:
+                ore, pers = self.periodo(q, segui=False), leggi(PERS, {}, dict)  # guardare i consumi non cambia il periodo del Cruscotto
+                pers["_locale"] = locale(self.client_address[0])
+                pers["_consumi"] = consumi_cr.per_sessione(ore) if consumi_cr.pronto() else None
+                t = strumenti.consumi(cruscotto, cruscotto.carica(max(ore, 12), leggi(FISSATE, [], list), pers), pers, ore, voci)
+            return self.rispondi(200, piattaforma.adatta(t).encode(), "text/html; charset=utf-8")
+        if u.path == "/completa":  # la pagina Sviluppatore di prima: consumi, agenti, copie, aree e impostazioni rare
+            ricarica_moduli()
+            return self.vista_completa(q)
         if u.path != "/":
             return self.rispondi(404, b"non trovato")
         ricarica_moduli()
@@ -884,22 +916,33 @@ class H(BaseHTTPRequestHandler):
 
     def vista_standard(self, avviso=""):
         try:
-            c = corpo_standard()
+            c = corpo_standard(locale(self.client_address[0]))
         except Exception:
             log("vista Standard: " + traceback.format_exc())
             c, avviso = "", "Non riesco a leggere le sessioni: riprovo da solo ogni 15 secondi."
         self.rispondi(200, piattaforma.adatta(standard.pagina(c, avviso)).encode(), "text/html; charset=utf-8")
 
-    def vista_sviluppatore(self, q):
+    def periodo(self, q, segui=True):
+        """Ore richieste nella pagina; il deck e la Standard seguono l'ultima scelta fatta su questo Mac."""
         try:
-            ore = float(q.get("ore", ["48"])[0])
+            ore = float(q["ore"][0]) if "ore" in q else max(ORE_PAGINA[0], 48.0)
             if not math.isfinite(ore):
                 raise ValueError
             ore = min(max(ore, 1), 24 * 366)
         except ValueError:
             ore = 48.0
-        if locale(self.client_address[0]) and self.headers.get("X-Sfondo") != "1":  # i controlli periodici delle schede in sottofondo non contano
+        if segui and locale(self.client_address[0]) and self.headers.get("X-Sfondo") != "1":  # i controlli periodici delle schede in sottofondo non contano
             ORE_PAGINA[0] = ore  # il deck segue il periodo dell'ultima pagina vista su questo Mac
+        return ore
+
+    def vista_sviluppatore(self, q):
+        ore, calde = max(self.periodo(q), 48), ore_calde(self.headers.get("Cookie"))
+        qui = locale(self.client_address[0])
+        st, altro = voci_menu() if qui else ([], [])
+        self.rispondi(200, riordino.pagina(dati_viste(ore, calde, qui), ore, calde, st, altro).encode(), "text/html; charset=utf-8")
+
+    def vista_completa(self, q):
+        ore = self.periodo(q)
         fx = leggi(FISSATE, [], list)
         incerto = False
         try:
@@ -932,10 +975,13 @@ class H(BaseHTTPRequestHandler):
         pers["_locale"] = locale(self.client_address[0])
         pers["_consumi"] = consumi_cr.per_sessione(ore) if consumi_cr.pronto() else None  # stesso periodo della pagina, max 30 giorni
         fc = list(fx) + (list(pers.get("scelte") or []) if pers.get("criterio") == "scelta" else [])  # le scelte si caricano anche se vecchie
-        m = re.search(r"(?:^|;\s*)calde=(6|12|24|48|72|168)(?:;|$)", self.headers.get("Cookie") or "")
-        calde = int(m[1]) if m else 12  # ore della fascia In corso, scelte nella pagina; il deck resta a 12
+        calde = ore_calde(self.headers.get("Cookie"))  # ore della fascia In corso, scelte nella pagina; il deck resta a 12
         corpo = piattaforma.adatta(cruscotto.pagina(cruscotto.carica(max(ore, calde, 12), fc, pers), ore, ordine, live=True,
-                                                    calde=calde, fatti=fatti, fissate=fx, pers=pers)).encode()
+                                                    calde=calde, fatti=fatti, fissate=fx, pers=pers))
+        # si arriva dal Menu: il pannello chiesto (#cons, #agm, #cop) si apre da solo, e in cima c'è il ritorno
+        torna = '<p style="margin:10px 0 0"><a href="/" style="color:inherit;font-weight:600">&larr; torna al Cruscotto</a></p>'
+        corpo = re.sub(r"(<body[^>]*>)", lambda m: m[1] + torna, corpo, count=1)
+        corpo = corpo.replace("</body>", '<script>(function(){const b=document.getElementById(location.hash.slice(1));if(b&&/^(cons|agm|cop)$/.test(b.id))setTimeout(()=>b.click(),50);})();</script></body>').encode()
         self.rispondi(200, corpo, "text/html; charset=utf-8")
 
     def do_POST(self):
@@ -1020,7 +1066,7 @@ class H(BaseHTTPRequestHandler):
                     scrivi(FISSATE, f)
                 elif self.path == "/fatto":  # {id, ult} segna chiusa; {id, ult: null} riapre
                     sid = str(dati.get("id", ""))
-                    if not ID_OK.match(sid):
+                    if not ID_CHIUDI.match(sid):
                         raise ValueError("id")
                     f = leggi_sicuro(FATTI, {}, dict)
                     ult = dati.get("ult")

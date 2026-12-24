@@ -2,7 +2,7 @@
 """Collaudo della vista Standard: da eseguire prima di ogni pubblicazione. Esce con 1 se qualcosa non va.
 
 La Standard è bloccata: aspetto e codice devono dare l'impronta approvata in standard.lock.
-Dopo una modifica voluta e approvata: python3 prova_standard.py --approva
+Dopo l'ok di Matteo a una modifica voluta: python3 prova_standard.py --approva
 """
 import hashlib, os, sys
 
@@ -11,11 +11,12 @@ sys.path.insert(0, QUI)
 import standard
 
 LOCK = os.path.join(QUI, "standard.lock")
-A = [{"id": "local_1", "titolo": "Prova <b>", "tipo": "risp", "ms": 1000, "domanda": "Invio?", "opzioni": ["Sì", "No", "Terzo"]},
-     {"id": "local_2", "titolo": "Altra", "tipo": "appr", "ms": 2000, "domanda": "Approvi?"}]
-L = [{"id": "local_3", "titolo": "Lavora", "ms": 3000}]
-c = standard.corpo(A, L)
-campione = standard.pagina(c) + standard.pagina(standard.corpo([], []), "avviso")
+A = [{"i": "local_1", "t": "Prova <b>", "a": "Gara", "s": "aspetta", "g": "risp", "ms": 1000, "mt": "Capo", "anche": [{"i": "local_9", "t": "Capo", "p": True}]},
+     {"i": "local_2", "t": "Altra", "s": "aspetta", "g": "appr", "ms": 2000, "q": "Testo riservato alla vista Sviluppatore"},
+     {"i": "local_3", "t": "Lavora", "s": "lavora", "ms": 3000}, {"i": "local_4", "t": "Finita", "s": "recente", "ms": 4000},
+     {"i": "local_9", "t": "Capo", "s": "aspetta", "ms": 500, "cop": True}, {"i": "local_5", "t": "Archiviata", "s": "recente", "ms": 1, "x": True}]
+c = standard.corpo(A, "nota")
+campione = standard.pagina(c) + standard.pagina(standard.corpo([]), "avviso")
 imp = hashlib.sha256(campione.encode()).hexdigest()
 if "--approva" in sys.argv:
     with open(LOCK, "w") as f:
@@ -24,11 +25,14 @@ if "--approva" in sys.argv:
 prove = [
     ("aspetto uguale a quello approvato", os.path.exists(LOCK) and open(LOCK).read().strip() == imp),
     ("titoli resi innocui", "Prova <b>" not in c and "Prova &lt;b&gt;" in c),
-    ("al massimo due pulsanti", "Terzo" not in c),
-    ("senza opzioni c'è Apri", ">Apri</a>" in c),
-    ("campi mancanti non la rompono", "Senza titolo" in standard.corpo([{}], [{}])),
+    ("ogni casella ha Apri e Chiudi", c.count("data-chiudi=") == 4 and c.count("data-apri=") == 5),
+    ("figlia: dice la principale e se aspetta anche lei", "Principale: <b>Capo" in c and "Aspetta anche la principale" in c),
+    ("la principale coperta non si ripete", "<h2>Capo" not in c and "<b>2</b> aspettano te" in c),
+    ("le chiuse non si vedono", "Archiviata" not in c),
+    ("nessuna frase della sessione", "riservato" not in c),
+    ("campi mancanti non la rompono", "Senza titolo" in standard.corpo([{"s": "aspetta"}, {"s": "lavora"}, {}])),
     ("nessuno in attesa", "Nessuno ti aspetta" in campione),
-    ("indipendente da Sviluppatore", "import cruscotto" not in open(standard.__file__).read()),
+    ("indipendente da Sviluppatore", not any(x in open(standard.__file__).read() for x in ("import cruscotto", "import riordino", "import elenco"))),
 ]
 for n, ok in prove:
     print("OK " if ok else "KO ", n)

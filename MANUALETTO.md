@@ -11,9 +11,9 @@ Un quadro con tutte le tue sessioni: le trovi al volo, vedi quali aspettano te (
 3. Quando te lo chiede, dai il permesso Accessibilità al programma `avvio` (il Terminale ti dice dove sta). Serve per spostare e aprire le finestre.
 4. Ti ritrovi "Cruscotto Daily" in ~/Applications: trascinalo nel Dock.
 
-**Due viste.** Si apre la **Standard**: chi aspetta te e chi è al lavoro, niente altro, sempre uguale anche dopo gli aggiornamenti. Con l'interruttore in alto passi a **Sviluppatore**, dove c'è tutto il resto.
+**Due viste.** Si apre la **Standard**: una casella per sessione, con Apri e Chiudi. Con l'interruttore in alto passi a **Sviluppatore**, che aggiunge la richiesta della sessione, la ricerca, la vista "Per commessa" e il Menu. Dal Menu si aprono Saggi, Consumi, Agenti e, se hai impostato una cartella in `copie.txt`, Copie.
 
-**Uso della vista Sviluppatore** (le voci con 🍎 ci sono solo su Mac)
+**Pagina di prima** (Menu > Altro; le voci con 🍎 ci sono solo su Mac)
 - 🍎 **📌 sempre sopra** lo tiene sopra le altre finestre; ☾ ☀ ◐ cambiano il tema.
 - In alto c'è **In corso**: prima chi aspetta te, poi le sessioni delle ultime 12 ore e quelle fissate con il 📌. Clic sul numero "aspettano te" per vedere solo quelle.
 - **⏳ 2 h** = la sessione aspetta te da 2 ore: grigio sotto 1 ora, arancio da 1 ora, rosso da 4 ore. Il 🖥 verde indica che ha una finestra aperta.

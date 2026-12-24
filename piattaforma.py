@@ -155,7 +155,8 @@ def mostra(p, cartella):
 # con un pezzo di HTML o di codice attorno: così non si toccano titoli e note dell'utente, dove virgolette e simboli sono codificati
 _TESTI = (('mk("a","mostra nel Finder"', 'mk("a","mostra in Esplora file"'), ('<span class="nota">riservato a questo Mac &middot;', '<span class="nota">riservato a questo PC &middot;'),
           ('title="copie dei dati sul NAS, solo da questo Mac"', 'title="copie dei dati, solo da questo PC"'),
-          ('title="porta avanti la sua finestra, se c\'è; altrimenti la apre nella finestra principale"', 'title="apre la sessione nell\'app Claude"'))
+          ('title="porta avanti la sua finestra, se c\'è; altrimenti la apre nella finestra principale"', 'title="apre la sessione nell\'app Claude"'),
+          ('>Mostra nel Finder</button>', '>Mostra in Esplora file</button>'), ('aria-label="Mostra nel Finder ', 'aria-label="Mostra in Esplora file '))
 
 
 def adatta(pagina):

@@ -18,7 +18,7 @@ def _modulo_avvio():
 
 DEST = os.path.join(os.path.expanduser("~"), "dai-tools", "cruscotto")
 FERMA = os.path.join(DEST, "ferma.txt")
-MODULI = ["cruscotto.py", "server.py", "piattaforma.py", "cache_ia.py", "consumi_cr.py", "radiografia.py", "saggi.py", "agenti.py", "standard.py", "bottoni.py", "avvio_windows.pyw"]
+MODULI = ["cruscotto.py", "server.py", "piattaforma.py", "cache_ia.py", "consumi_cr.py", "radiografia.py", "saggi.py", "agenti.py", "standard.py", "elenco.py", "riordino.py", "strumenti.py", "bottoni.py", "avvio_windows.pyw"]
 CONF = {
     "reti.txt": "# Reti da cui si può aprire il cruscotto oltre a questo PC (inizio dell'indirizzo o rete CIDR, una per riga).\n# Vuoto = solo questo PC. Esempio: 10.0.\n",
     "aree.txt": "# Cartelle di lavoro -> area (una per riga: inizio del percorso, spazio, area).\n# Aree: cantiere, progetto, amministrazione, ai, casa.\n# Esempi:\n# D:\\Lavori cantiere\n# \\\\server\\Progetti progetto\n",

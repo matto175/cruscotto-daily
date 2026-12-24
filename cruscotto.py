@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cruscotto grafico della Task Daily (bozza v0.3, rev0005, DA APPROVARE come parte della skill task-daily).
+"""Cruscotto grafico della Task Daily (bozza v0.3, rev0008, DA APPROVARE come parte della skill task-daily).
 
 Legge SOLO i metadati locali dell'app Claude (nessuna chiamata a modelli, zero token):
   ~/Library/Application Support/Claude/claude-code-sessions/*/*/local_*.json

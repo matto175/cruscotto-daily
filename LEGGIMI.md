@@ -1,4 +1,4 @@
-# Cruscotto Daily | rev 0008
+# Cruscotto Daily | rev 0009
 
 Quadro delle sessioni di Claude Code (app desktop per Mac e Windows): una tessera per sessione, divise per area
 e commessa, con ⏳ e il tempo di attesa sulle sessioni che aspettano te.
@@ -36,9 +36,17 @@ presente con gli Strumenti da riga di comando: `xcode-select --install`). Con il
 - Se aspettano sia una figlia sia la sua principale vedi solo la figlia: la casella dice che aspetta anche la principale.
 - Chiudi toglie la casella finché la sessione non scrive di nuovo; non tocca la sessione. Le chiuse si rivedono da Menu > "Mostra anche le chiuse".
 - Le pagine del Menu (Saggi, Consumi, Agenti, Copie) hanno lo stesso aspetto della vista Sviluppatore, con il tema e la dimensione del testo scelti nel Menu. Saggi e Copie si aprono solo da questo computer; Copie compare se `copie.txt` indica una cartella.
+- **Laboratorio** (pulsante in alto in Sviluppatore, solo da questo computer): vedi sotto.
 L'interruttore è in alto nelle due viste; ogni browser ricorda la sua scelta. Se la vista Sviluppatore ha un guasto, si apre la Standard con un avviso.
 La risposta la scrivi sempre tu nell'app Claude. "Al lavoro" vuol dire che la sessione ha scritto qualcosa negli ultimi 90 secondi.
 Per chi modifica il codice: `python3 prova_standard.py` controlla che la Standard sia rimasta quella approvata (`standard.lock`).
+
+## Laboratorio
+Registro dei lavori di sviluppo che segui con Claude: a che punto sono, prossimo passo, decisioni aperte, attese e storia. All'inizio è vuoto.
+- L'installazione aggiunge a Claude la skill «laboratorio» in `~/.claude/skills/laboratorio`. Se ne hai già una con lo stesso nome, o hai modificato questa, non viene toccata.
+- In una sessione nuova di Claude Code scrivi per esempio «metti nel laboratorio: uno script che rinomina le foto», «riprendi <lavoro>», «segna questa idea».
+- La pagina mostra che cosa tocca a te e riapre la sessione di ogni lavoro. Da qui puoi solo chiudere e riaprire un lavoro: il resto lo scrive Claude.
+- I dati stanno in `~/dai-tools/cruscotto/laboratorio/sviluppo.json` (accanto, `sviluppo.json.ultimo` è la versione precedente) e restano agli aggiornamenti. Ciò che Claude legge dal registro entra nella sua conversazione, come ogni altro file.
 
 ## Pagina di prima (Menu > Altro)
 La pagina completa delle versioni precedenti resta disponibile, con aree, ordine, finestre e opzioni. Le istruzioni che seguono riguardano quella.
@@ -88,7 +96,7 @@ La pagina completa delle versioni precedenti resta disponibile, con aree, ordine
 
 ## Cosa legge e cosa scrive
 - Legge: `~/Library/Application Support/Claude/` (su Windows la cartella dati dell'app Claude, classica o del pacchetto MSIX) (schede delle sessioni, gruppi) e i transcript in `~/.claude/projects/`.
-- Scrive solo in `~/dai-tools/cruscotto/` (configurazione, registro errori `server.err.log`) e, se impostate,
+- Scrive solo in `~/dai-tools/cruscotto/` (configurazione, registro del Laboratorio, registro errori `server.err.log`), nella skill `~/.claude/skills/laboratorio` durante l'installazione e, se impostate,
   nelle cartelle di `backup.txt` e `copie.txt`. Nessun dato va a modelli o servizi esterni.
 
 ## Aggiornamento (Mac; per Windows vedi sopra)
@@ -97,7 +105,7 @@ andato bene; la configurazione resta.
 
 ## Disinstallazione (Mac; per Windows vedi sopra)
 Doppio clic su `disinstalla.command`: ferma il servizio, chiude l'app e sposta tutto nel Cestino, dicendo cosa non è
-riuscito. Il permesso Accessibilità si toglie a mano da Impostazioni di Sistema.
+riuscito. Va nel Cestino anche il registro del Laboratorio (`laboratorio/`): se ti serve, copialo prima. La skill «laboratorio» si toglie solo se non l'hai modificata. Il permesso Accessibilità si toglie a mano da Impostazioni di Sistema.
 
 ## Limiti noti
 - Stato e "serve" vengono dal riepilogo che l'app scrive a fine turno: possono essere indietro.

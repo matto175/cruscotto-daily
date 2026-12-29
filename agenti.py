@@ -24,6 +24,17 @@ _MOD = re.compile(rb'"model":"(claude-[a-z0-9.\-]+)"')
 _NUM = {c: re.compile(rb'"' + c.encode() + rb'":(\d+)') for c in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")}
 
 
+def _file():
+    """transcript dei subagenti, compresi quelli dei workflow (subagents/workflows/<giro>/)"""
+    return (piattaforma.trova(RADICE, "*", "*", "subagents", "agent-*.jsonl")
+            + piattaforma.trova(RADICE, "*", "*", "subagents", "workflows", "*", "agent-*.jsonl"))
+
+
+def _madre(f):
+    """cartella <uuid sessione> da cui dipende il subagente"""
+    return f.split(os.sep + "subagents" + os.sep)[0]
+
+
 def _istante(b):
     try:
         return datetime.fromisoformat(b.decode().replace("Z", "+00:00")).timestamp()
@@ -68,7 +79,7 @@ def indice():
         if time.time() - _IDX[0] < 15:
             return _IDX[1]
         ora, limite, idx = time.time(), time.time() - ORE * 3600, {}
-        for f in piattaforma.trova(RADICE, "*", "*", "subagents", "agent-*.jsonl"):
+        for f in _file():
             try:
                 st = os.stat(f)
             except OSError:
@@ -92,7 +103,7 @@ def indice():
                 if not d.pop("provv", False):
                     _CACHE[f] = c
             d = dict(c[1], lavora=ora - st.st_mtime < LAVORA)
-            idx.setdefault(os.path.basename(os.path.dirname(os.path.dirname(f))), []).append(d)
+            idx.setdefault(os.path.basename(_madre(f)), []).append(d)
         for v in idx.values():
             v.sort(key=lambda d: d["t0"] or 0, reverse=True)
         for f in [f for f in list(_CACHE) if not os.path.exists(f)]:
@@ -119,6 +130,23 @@ _ESITI = {}      # file della sessione madre -> ((mtime, size), {agentId: esito}
 _STAT = None     # ultimo calcolo
 _RE_FG = re.compile(rb'"toolUseResult":\{[^{}]{0,300}?"status":"([a-z_]+)"[^{}]{0,300}?"agentId":"([a-z0-9]+)"|"toolUseResult":\{[^{}]{0,300}?"agentId":"([a-z0-9]+)"[^{}]{0,300}?"status":"([a-z_]+)"')
 _RE_NT = re.compile(rb'<task-id>([a-z0-9]+)</task-id>.{0,600}?<status>([a-z_]+)</status>', re.S)
+
+
+def _esiti_giro(p):
+    """{agentId: "completed"} dei subagenti di un workflow che hanno consegnato un risultato"""
+    es = {}
+    try:
+        with piattaforma.apri_byte(p) as fh:
+            for riga in fh:
+                try:
+                    d = json.loads(riga)
+                except ValueError:
+                    continue
+                if isinstance(d, dict) and d.get("type") == "result" and d.get("agentId"):
+                    es[d["agentId"]] = "completed"
+    except OSError:
+        pass
+    return es
 
 
 def _esiti_madre(p):
@@ -158,7 +186,7 @@ def calcola():
     """Righe per tipo (e per compito dei general-purpose): lanci, modello, token medi, durata media, esiti."""
     global _STAT
     limite, cache, agg, fratelli = time.time() - GIORNI * 86400, {}, {}, {}
-    for f in piattaforma.trova(RADICE, "*", "*", "subagents", "agent-*.jsonl"):
+    for f in _file():
         try:
             st = os.stat(f)
         except OSError:
@@ -182,10 +210,16 @@ def calcola():
                 with _LK:
                     _CACHE[f] = c
         d = c[1]
-        madre = os.path.dirname(os.path.dirname(f)) + ".jsonl"
+        madre = _madre(f) + ".jsonl"
         if madre not in cache:
             cache[madre] = _esiti_madre(madre)
-        esito = cache[madre].get(os.path.basename(f)[6:-6], "")
+        ident = os.path.basename(f)[6:-6]
+        esito = cache[madre].get(ident, "")
+        if not esito and os.sep + "workflows" + os.sep in f:  # gli esiti dei workflow stanno nel journal del giro
+            g = os.path.join(os.path.dirname(f), "journal.jsonl")
+            if g not in cache:
+                cache[g] = _esiti_giro(g)
+            esito = cache[g].get(ident, "")
         chiavi = [(d["tipo"], "")] + ([("general-purpose", _gruppo(d["cosa"]))] if d["tipo"] == "general-purpose" else [])
         fratelli.setdefault(madre, []).append((d["t0"] or 0, d["t1"] or 0, d["tipo"], d["cosa"].strip().lower(), chiavi))
         for k in chiavi:

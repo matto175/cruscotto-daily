@@ -105,12 +105,13 @@ def _scelte(coppie, ora):
     return "".join(f'<option value="{v}"{" selected" if v == ora else ""}>{E(t)}</option>' for v, t in coppie)
 
 
-def pagina(dati, ore=48, calde=12, strumenti=(), altro=(), zibaldone=False):
+def pagina(dati, ore=48, calde=12, strumenti=(), altro=(), zibaldone=False, laboratorio=False):
     """strumenti e altro: coppie (indirizzo, nome) davvero presenti su questo computer."""
     voci = lambda cc: "".join(f'<a class="bt" href="{E(u, quote=True)}">{E(n)}</a>' for u, n in cc)
     str_ = f'<h4>Strumenti</h4><div class="v">{voci(strumenti)}</div>' if strumenti else ""
     alt = f'<h4>Altro</h4><div class="v">{voci(altro)}</div>' if altro else ""
     zib = '<a class="bt" id="zib" href="/zibaldone">Zibaldone</a>' if zibaldone else ""
+    zib += '<a class="bt" id="lab" href="/laboratorio">Laboratorio</a>' if laboratorio else ""
     return f"""<!doctype html><html lang="it" data-tema="sistema"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cruscotto Daily</title><style>{CSS}</style></head><body>
 <header class="top"><span class="n" role="status"><b id="n"></b><span id="nt"></span></span><input id="q" type="search" placeholder="cerca" aria-label="cerca una sessione">
 <span class="seg" id="modo" role="group" aria-label="ordina la lista"><button data-v="stato">Per stato</button><button data-v="comm">Per commessa</button></span>{zib}

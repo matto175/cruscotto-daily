@@ -18,7 +18,7 @@ def _modulo_avvio():
 
 DEST = os.path.join(os.path.expanduser("~"), "dai-tools", "cruscotto")
 FERMA = os.path.join(DEST, "ferma.txt")
-MODULI = ["cruscotto.py", "server.py", "piattaforma.py", "cache_ia.py", "consumi_cr.py", "radiografia.py", "saggi.py", "agenti.py", "standard.py", "elenco.py", "riordino.py", "strumenti.py", "bottoni.py", "avvio_windows.pyw"]
+MODULI = ["cruscotto.py", "server.py", "piattaforma.py", "cache_ia.py", "consumi_cr.py", "radiografia.py", "saggi.py", "agenti.py", "standard.py", "elenco.py", "riordino.py", "strumenti.py", "lab_registro.py", "lab_agenda.py", "bottoni.py", "avvio_windows.pyw"]
 CONF = {
     "reti.txt": "# Reti da cui si può aprire il cruscotto oltre a questo PC (inizio dell'indirizzo o rete CIDR, una per riga).\n# Vuoto = solo questo PC. Esempio: 10.0.\n",
     "aree.txt": "# Cartelle di lavoro -> area (una per riga: inizio del percorso, spazio, area).\n# Aree: cantiere, progetto, amministrazione, ai, casa.\n# Esempi:\n# D:\\Lavori cantiere\n# \\\\server\\Progetti progetto\n",
@@ -163,10 +163,15 @@ def installa():
         os.makedirs(os.path.join(DEST, "icona"), exist_ok=True)
         for f in file:  # prima tutte le copie, della versione nuova e di quella vecchia, poi l'elenco, poi i cambi di nome
             shutil.copyfile(os.path.join(QUI, f), os.path.join(DEST, f + ".nuovo"))
+        noti = None  # il programma di avvio già installato rifiuta un elenco con file che non conosce: quelli nuovi non si elencano, da soli non fanno nulla
+        if cera:
+            with open(avvio, encoding="utf-8") as h:
+                noti = h.read()
         elenco = []
         for f in tutti:
             p = os.path.join(DEST, f)
-            elenco.append(("1 " if os.path.exists(p) else "0 ") + f)
+            if noti is None or f'"{os.path.basename(f)}"' in noti:
+                elenco.append(("1 " if os.path.exists(p) else "0 ") + f)
             if os.path.exists(p):
                 shutil.copyfile(p, p + ".vecchio")
         with open(os.path.join(DEST, "aggiornamento.txt"), "w", encoding="utf-8") as h:
@@ -209,6 +214,7 @@ def installa():
             except OSError:
                 pass
     print(f"OK: servizio attivo su http://127.0.0.1:{porta}")
+    skill("installa", DEST, pythonw().replace("pythonw.exe", "python.exe"))
     collegamento(porta)
     avviso_rete(porta)
     if not os.environ.get("CRUSCOTTO_SENZA_PAUSA"):
@@ -217,6 +223,17 @@ def installa():
 
 class Guasto(Exception):
     pass
+
+
+def skill(cosa, *a):
+    """La skill «laboratorio» è un di più: se non si installa, il cruscotto resta buono."""
+    try:
+        import skill_laboratorio
+        t = getattr(skill_laboratorio, cosa)(*a)
+        if t:
+            print(t)
+    except Exception as e:
+        print(f"Skill «laboratorio»: operazione non riuscita ({e}). Il resto è a posto.")
 
 
 def riparti(avvio):
@@ -318,6 +335,7 @@ def rimuovi():
                 os.remove(n)
         except OSError:
             pass
+    skill("rimuovi")
     print(f"Cruscotto Daily rimosso. Programma e preferenze sono in {via}: se non servono più, cancella la cartella.")
 
 

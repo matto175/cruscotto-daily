@@ -14,6 +14,16 @@ if launchctl list | grep -q com.dai.cruscotto; then echo "NON riuscito: fermare 
 sposta "$HOME/Library/LaunchAgents/com.dai.cruscotto.plist" "com.dai.cruscotto-$ORA.plist"
 sposta "$HOME/Applications/Cruscotto Daily.app" "Cruscotto Daily $ORA.app"
 sposta "$HOME/dai-tools/cruscotto" "cruscotto-$ORA"
+# skill «laboratorio»: solo se è quella messa dal cruscotto e nessuno l'ha modificata
+SK="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/laboratorio"
+if [ -f "$SK/origine-cruscotto-daily.txt" ]; then
+  IMP="$(shasum -a 256 "$SK/SKILL.md" 2>/dev/null | cut -c1-64)"
+  if [ ! -L "$SK" ] && [ -n "$IMP" ] && grep -qx "$IMP" "$SK/origine-cruscotto-daily.txt" && [ -z "$(ls -A "$SK" | grep -v -x -e SKILL.md -e origine-cruscotto-daily.txt -e .DS_Store)" ]; then
+    sposta "$SK" "skill-laboratorio-$ORA"
+  else
+    echo "Skill «laboratorio» modificata: la lascio in $SK"
+  fi
+fi
 echo
 if [ $ERR -eq 0 ]; then
   echo "Cruscotto Daily rimosso (spostato nel Cestino)."

@@ -67,8 +67,32 @@ def _livello_codex(cmd):
     return m.group(1) if m else ""
 
 
+def _modello(prog, cmd):
+    """modello del lancio in corso: Antigravity dalla riga di comando, Codex dall'intestazione del suo log"""
+    if prog == "agy":
+        m = re.findall(r"--model[ =]([\w.-]+)", cmd)
+        return m[-1] if m else ""
+    m = re.search(r" -o (\S+?)\.md\.tmp", cmd)
+    try:
+        with open(m.group(1) + ".log", errors="replace") as f:
+            m = re.search(r"(?m)^model:\s*(\S+)", f.read(3000))
+    except (OSError, AttributeError):
+        return ""
+    return m.group(1) if m else ""
+
+
+def _modello_fermo(ruolo):
+    """a saggio fermo: il modello che la skill userebbe al prossimo lancio (la scelta del cruscotto solo se collegata)"""
+    try:
+        import modelli
+        r = modelli.RUOLI[ruolo]
+        return modelli.leggi(ruolo)[0] if modelli._collegato(r["lettore"]) else r["modello"]
+    except Exception:
+        return {"codex_saggi": "gpt-6.3-astra", "agy_saggi": "Gemini 4 Carbon"}.get(ruolo, "n.d.")
+
+
 def processi():
-    """saggi al lavoro adesso: [(saggio, secondi, argomenti, pid, livello)]"""
+    """saggi al lavoro adesso: [(saggio, secondi, argomenti, pid, livello, modello)]"""
     if os.name == "nt":  # niente ps: su Windows il pannello mostra solo le attività di oggi
         return []
     try:
@@ -80,11 +104,11 @@ def processi():
         pid, et, cmd = (riga.strip().split(None, 2) + ["", ""])[:3]
         prog = os.path.basename(cmd.split(" ")[0])
         if prog == "codex" and re.search(r" exec(?!-)\b", cmd):
-            trovati.append(("codex", _secondi(et), cmd + _cwd(pid), pid, _livello_codex(cmd)))
+            trovati.append(("codex", _secondi(et), cmd + _cwd(pid), pid, _livello_codex(cmd), _modello("codex", cmd)))
         elif prog == "agy" and (" -p" in cmd or "--print" in cmd):
-            trovati.append(("agy", _secondi(et), _cwd(pid) or cmd[:200], pid, _arg(cmd, "--effort")))
+            trovati.append(("agy", _secondi(et), _cwd(pid) or cmd[:200], pid, _arg(cmd, "--effort"), _modello("agy", cmd)))
         elif prog == "kimi" and (" -p" in cmd or "--print" in cmd):
-            trovati.append(("kimi", _secondi(et), _cwd(pid) or cmd[:200], pid, ""))
+            trovati.append(("kimi", _secondi(et), _cwd(pid) or cmd[:200], pid, "", ""))
     return trovati
 
 
@@ -187,6 +211,11 @@ def _agy_oggi():
     return n, passi, ultimo, dove, occupato
 
 
+def _in_corso(a):
+    """modelli distinti dei lanci in corso: mai la scelta di un altro ruolo"""
+    return ", ".join(dict.fromkeys(l["modello"] for l in a["lanci"]))
+
+
 def stato():
     attivi = processi()
     cartelle = _cartelle_note(attivi)
@@ -210,14 +239,15 @@ def stato():
         mio = sorted([x for x in attivi if x[0] == s], key=lambda x: -x[1])
         if not mio:
             return None
-        return {"da": mio[0][1], "cosa": _cosa(mio[0][2]) or "al lavoro", "n": len(mio), "livello": mio[0][4],
-                "lanci": [{"pid": int(x[3]), "da": x[1], "livello": x[4], "cosa": _cosa(x[2])} for x in mio]}
+        return {"da": mio[0][1], "cosa": _cosa(mio[0][2]) or "al lavoro", "n": len(mio), "livello": mio[0][4], "modello": mio[0][5],
+                "lanci": [{"pid": int(x[3]), "da": x[1], "livello": x[4], "modello": x[5] or "n.d.", "cosa": _cosa(x[2])} for x in mio]}
 
+    a_cx, a_ag = adesso("codex"), adesso("agy")
     righe = [
-        {"id": "codex", "nome": "Codex", "modello": "gpt-6.3-astra", "adesso": adesso("codex"),
+        {"id": "codex", "nome": "Codex", "modello": _in_corso(a_cx) if a_cx else _modello_fermo("codex_saggi"), "adesso": a_cx,
          "fatte": giri["codex"][0], "altre": n_app, "consumo": giri["codex"][1] + tok_app, "unita": "token",
          "ultimo": max(giri["codex"][2], ult_app)},
-        {"id": "agy", "nome": "Antigravity", "modello": "Gemini 4 Carbon", "adesso": adesso("agy"),
+        {"id": "agy", "nome": "Antigravity", "modello": _in_corso(a_ag) if a_ag else _modello_fermo("agy_saggi"), "adesso": a_ag,
          "fatte": giri["agy"][0], "altre": max(0, n_agy - giri["agy"][0]), "consumo": passi_agy, "unita": "passi",
          "ultimo": max(giri["agy"][2], ult_agy), "dove": dove_agy, "occupato": occ_agy},
     ]

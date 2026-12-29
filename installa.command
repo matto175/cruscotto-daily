@@ -1,5 +1,5 @@
 #!/bin/bash
-# Cruscotto Daily rev 0008 | installatore per macOS (doppio clic nel Finder).
+# Cruscotto Daily rev 0009 | installatore per macOS (doppio clic nel Finder).
 # Installa in ~/dai-tools/cruscotto, avvia il servizio locale (porta 8765), crea l'app in ~/Applications.
 # Non tocca i dati di Claude: li legge soltanto. Conserva ordine, "fatto" e preferenze di un'installazione precedente.
 set -e
@@ -11,7 +11,7 @@ PORTA="${CRUSCOTTO_PORTA:-8765}"
 case "$PORTA" in ''|*[!0-9]*) echo "Porta non valida: $PORTA"; exit 1;; esac
 [ "$PORTA" -ge 1024 ] && [ "$PORTA" -le 65535 ] || { echo "Porta fuori intervallo (1024-65535): $PORTA"; exit 1; }
 
-echo "Cruscotto Daily rev 0008: installazione"
+echo "Cruscotto Daily rev 0009: installazione"
 [ -d "$HOME/Library/Application Support/Claude/claude-code-sessions" ] || {
   echo "ATTENZIONE: non trovo le sessioni dell'app Claude su questo Mac. Il cruscotto partirà vuoto."; }
 
@@ -24,7 +24,7 @@ PY="$("$PY" -c 'import os,sys;print(os.path.realpath(sys.executable))')"
 case "$PY" in */Cellar/*) ST="$(echo "$PY" | sed -E 's#/Cellar/([^/]+)/[^/]+/#/opt/\1/#')"; [ -x "$ST" ] && PY="$ST";; esac
 echo "Python: $PY"
 # prova di lettura dei moduli con questo Python, prima di toccare l'installazione esistente
-for f in cruscotto.py server.py cache_ia.py consumi_cr.py radiografia.py saggi.py agenti.py standard.py elenco.py riordino.py strumenti.py bottoni.py piattaforma.py; do
+for f in cruscotto.py server.py cache_ia.py consumi_cr.py radiografia.py saggi.py agenti.py standard.py elenco.py riordino.py strumenti.py lab_registro.py lab_agenda.py bottoni.py piattaforma.py; do
   "$PY" -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" "$QUI/$f" || { echo "Il file $f non si legge con $PY: installazione interrotta, nulla è cambiato."; exit 1; }
 done
 
@@ -32,7 +32,7 @@ done
 NUOVA="$(mktemp -d "$HOME/dai-tools/.cruscotto-nuova.XXXXXX" 2>/dev/null || { mkdir -p "$HOME/dai-tools"; mktemp -d "$HOME/dai-tools/.cruscotto-nuova.XXXXXX"; })"
 trap 'rm -rf "$NUOVA"' EXIT
 mkdir -p "$NUOVA/icona"
-for f in cruscotto.py server.py cache_ia.py consumi_cr.py radiografia.py saggi.py agenti.py standard.py elenco.py riordino.py strumenti.py bottoni.py piattaforma.py disponi.js apri_sessione.sh finestra.js nuova_finestra.swift avvio.swift; do cp "$QUI/$f" "$NUOVA/"; done
+for f in cruscotto.py server.py cache_ia.py consumi_cr.py radiografia.py saggi.py agenti.py standard.py elenco.py riordino.py strumenti.py lab_registro.py lab_agenda.py bottoni.py piattaforma.py disponi.js apri_sessione.sh finestra.js nuova_finestra.swift avvio.swift; do cp "$QUI/$f" "$NUOVA/"; done
 cp "$QUI/icona/"* "$NUOVA/icona/"
 chmod +x "$NUOVA/apri_sessione.sh"
 # programmi compilati: dal sorgente quando c'è il compilatore (niente binari scaricati eseguiti alla cieca)
@@ -100,6 +100,7 @@ for i in 1 2 3 4 5 6 7 8 9 10; do
 done
 if [ -n "$OK" ]; then
   echo "OK: servizio attivo su http://127.0.0.1:$PORTA"
+  "$PY" "$QUI/skill_laboratorio.py" installa "$DEST" "$PY" || echo "Skill «laboratorio» non installata: il cruscotto funziona lo stesso."
 else
   echo "ATTENZIONE: il servizio non risponde (o sulla porta $PORTA c'è un altro programma). Vedi $DEST/server.err.log"
   exit 1

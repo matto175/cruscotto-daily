@@ -202,7 +202,7 @@ def _analizza(path, da, a):
 
 def _file_di(uuid):
     princ = piattaforma.trova(RADICE, "*", uuid + ".jsonl")
-    sub = piattaforma.trova(RADICE, "*", uuid, "subagents", "*.jsonl")
+    sub = piattaforma.trova(RADICE, "*", uuid, "subagents", "*.jsonl") + piattaforma.trova(RADICE, "*", uuid, "subagents", "workflows", "*", "agent-*.jsonl")
     return princ, sub
 
 
@@ -219,7 +219,7 @@ def _una(path, da, a):
     r = _CACHE.get(k)  # letto una volta sola: uno svuotamento da un'altra richiesta non fa più KeyError
     if r is None:
         r = _analizza(path, da, a)
-        if len(_CACHE) > 200:
+        if len(_CACHE) > 5000:  # una sessione con workflow supera i 1000 file
             _CACHE.clear()
         _CACHE[k] = r
     return r
@@ -241,7 +241,10 @@ def radiografia(gruppi, ore=None):
                 continue
             princ, sub = _file_di(u)
             for f in princ:
-                x = _una(f, da, a)
+                try:
+                    x = _una(f, da, a)
+                except OSError:  # sparito fra elenco e lettura
+                    continue
                 somma(R["tot"], x["tot"]); somma(R["comp"], x["comp"]); somma(R["cause"], x["cause"]); somma(R["ricariche"], x["ricariche"])
                 pg += x["tot"]["peso"]
                 for t in x["turni"]:
@@ -249,7 +252,10 @@ def radiografia(gruppi, ore=None):
                 if gi == 0:
                     R["contesto"] += x["contesto"]
             for f in sub:
-                x = _una(f, da, a)
+                try:
+                    x = _una(f, da, a)
+                except OSError:  # sparito fra elenco e lettura
+                    continue
                 if not x["tot"]["n"]:
                     continue
                 me = _meta(f)

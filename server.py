@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Server locale del Cruscotto Daily (servizio launchd com.dai.cruscotto), rev0008. Zero token: legge solo i metadati dell'app.
+"""Server locale del Cruscotto Daily (servizio launchd com.dai.cruscotto), rev0009. Zero token: legge solo i metadati dell'app.
 
 - GET  /              pagina del cruscotto, rigenerata a ogni richiesta (?ore=, predefinita 48)
 - GET  /finestre      titoli delle finestre Claude aperte (sola lettura)
@@ -35,6 +35,10 @@ import elenco  # noqa: E402  dati già ragionati per le due viste
 import riordino  # noqa: E402  vista Sviluppatore: una lista sola
 import strumenti  # noqa: E402  pagine del Menu con lo stesso aspetto
 import bottoni  # noqa: E402
+try:
+    import lab_registro, lab_agenda  # noqa: E401,E402  pagina Laboratorio: facoltativa, un suo guasto non ferma il cruscotto
+except Exception:
+    lab_registro = lab_agenda = None
 
 QUI = os.path.dirname(os.path.abspath(__file__))
 ORDINE = os.path.join(QUI, "ordine.json")
@@ -520,7 +524,7 @@ _MT = {}
 def ricarica_moduli():
     """Se cruscotto.py o cache_ia.py sono cambiati sul disco, li ricarica: niente riavvio del servizio."""
     import importlib
-    for m in (cruscotto.cache_ia, cruscotto, elenco, standard, riordino, strumenti):
+    for m in (cruscotto.cache_ia, cruscotto, elenco, standard, riordino, strumenti) + ((lab_registro, lab_agenda) if lab_agenda else ()):
         try:
             t = os.path.getmtime(m.__file__)
             if _MT.setdefault(m.__name__, t) != t:
@@ -898,6 +902,11 @@ class H(BaseHTTPRequestHandler):
                 pers["_consumi"] = consumi_cr.per_sessione(ore) if consumi_cr.pronto() else None
                 t = strumenti.consumi(cruscotto, cruscotto.carica(max(ore, 12), leggi(FISSATE, [], list), pers), pers, ore, voci)
             return self.rispondi(200, piattaforma.adatta(t).encode(), "text/html; charset=utf-8")
+        if u.path == "/laboratorio" and lab_agenda:
+            if not locale(self.client_address[0]):
+                return self.rispondi(403, "laboratorio: solo da questo computer".encode())
+            ricarica_moduli()
+            return self.rispondi(200, piattaforma.adatta(lab_agenda.pagina()).encode(), "text/html; charset=utf-8")
         if u.path == "/completa":  # la pagina Sviluppatore di prima: consumi, agenti, copie, aree e impostazioni rare
             ricarica_moduli()
             return self.vista_completa(q)
@@ -939,7 +948,7 @@ class H(BaseHTTPRequestHandler):
         ore, calde = max(self.periodo(q), 48), ore_calde(self.headers.get("Cookie"))
         qui = locale(self.client_address[0])
         st, altro = voci_menu() if qui else ([], [])
-        self.rispondi(200, riordino.pagina(dati_viste(ore, calde, qui), ore, calde, st, altro).encode(), "text/html; charset=utf-8")
+        self.rispondi(200, riordino.pagina(dati_viste(ore, calde, qui), ore, calde, st, altro, laboratorio=bool(qui and lab_agenda)).encode(), "text/html; charset=utf-8")
 
     def vista_completa(self, q):
         ore = self.periodo(q)
@@ -1041,6 +1050,19 @@ class H(BaseHTTPRequestHandler):
             except (ValueError, TypeError) as e:
                 return self.rispondi(400, f"dati non validi: {e}".encode())
             return self.rispondi(204)
+        if self.path == "/laboratorio/comando" and lab_agenda:  # chiudi e riapri: solo da questo computer, con intestazione
+            if not self.ammesso(azione=True):  # fuori da REMOTO_AMMESSE: le altre reti sono respinte qui
+                return
+            try:
+                n = int(self.headers.get("Content-Length", 0) or 0)
+                if not 0 <= n <= 2000:
+                    return self.rispondi(413, b"corpo non valido")
+                dati = json.loads(self.rfile.read(n) or b"{}")
+                if not isinstance(dati, dict):
+                    raise ValueError("oggetto atteso")
+                return self.rispondi(200, json.dumps(lab_agenda.comando(dati), ensure_ascii=False).encode(), "application/json")
+            except (ValueError, lab_registro.Errore) as x:
+                return self.rispondi(400, str(x).encode())
         if self.path not in ("/ordine", "/fatto", "/fissa", "/personalizza", "/attese", "/proposte"):
             return self.rispondi(404, b"non trovato")
         if not self.ammesso(azione=True):

@@ -27,6 +27,8 @@ _PRONTO = False
 
 def _uuid(path):
     p = os.path.dirname(path)
+    if os.path.basename(os.path.dirname(p)) == "workflows":  # <uuid>/subagents/workflows/<giro>/agent-*.jsonl (29/12/2026)
+        p = os.path.dirname(os.path.dirname(p))
     if os.path.basename(p) == "subagents":
         return os.path.basename(os.path.dirname(p))
     return os.path.basename(path)[:-6]
@@ -46,7 +48,8 @@ def aggiorna():
         inizio = time.time() - MAX_ORE * 3600
         for k in [k for k, v in _MSG.items() if v[0] < inizio]:  # oltre i 30 giorni
             del _MSG[k]
-        for f in piattaforma.trova(RADICE, "*", "*.jsonl") + piattaforma.trova(RADICE, "*", "*", "subagents", "*.jsonl"):
+        for f in (piattaforma.trova(RADICE, "*", "*.jsonl") + piattaforma.trova(RADICE, "*", "*", "subagents", "*.jsonl")
+                  + piattaforma.trova(RADICE, "*", "*", "subagents", "workflows", "*", "agent-*.jsonl")):
             try:
                 st = os.stat(f)
             except OSError:

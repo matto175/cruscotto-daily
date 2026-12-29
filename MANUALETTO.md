@@ -13,6 +13,8 @@ Un quadro con tutte le tue sessioni: le trovi al volo, vedi quali aspettano te (
 
 **Due viste.** Si apre la **Standard**: una casella per sessione, con Apri e Chiudi. Con l'interruttore in alto passi a **Sviluppatore**, che aggiunge la richiesta della sessione, la ricerca, la vista "Per commessa" e il Menu. Dal Menu si aprono Saggi, Consumi, Agenti e, se hai impostato una cartella in `copie.txt`, Copie.
 
+**Laboratorio** (pulsante in alto in Sviluppatore): i tuoi lavori di sviluppo con Claude, con punto, decisioni aperte e il pulsante che riapre la sessione. Parte vuoto: in una sessione nuova scrivi «metti nel laboratorio: ...» e la scheda la tiene Claude.
+
 **Pagina di prima** (Menu > Altro; le voci con 🍎 ci sono solo su Mac)
 - 🍎 **📌 sempre sopra** lo tiene sopra le altre finestre; ☾ ☀ ◐ cambiano il tema.
 - In alto c'è **In corso**: prima chi aspetta te, poi le sessioni delle ultime 12 ore e quelle fissate con il 📌. Clic sul numero "aspettano te" per vedere solo quelle.

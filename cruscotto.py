@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cruscotto grafico della Task Daily (bozza v0.3, rev0008, DA APPROVARE come parte della skill task-daily).
+"""Cruscotto grafico della Task Daily (bozza v0.3, rev0009, DA APPROVARE come parte della skill task-daily).
 
 Legge SOLO i metadati locali dell'app Claude (nessuna chiamata a modelli, zero token):
   ~/Library/Application Support/Claude/claude-code-sessions/*/*/local_*.json
@@ -674,7 +674,7 @@ function carica(){fetch("/saggi").then(r=>r.json()).then(d=>{
  const td='style="padding:4px 10px;border-bottom:1px solid rgba(128,128,128,.35);vertical-align:middle"';
  let h='<tr><th '+td+' align="left">saggio</th><th '+td+' align="left">adesso</th><th '+td+' align="right">fatte oggi</th><th '+td+' align="left">consumo oggi</th><th '+td+' align="left">ultima attività</th></tr>';
  d.saggi.forEach(r=>{const a=r.adesso;
-  const stato=a?a.lanci.map(l=>'<b>al lavoro</b> da '+dur(l.da)+' · '+esc(l.cosa||'al lavoro')+' · livello '+esc(l.livello||'n.d.')+' <button class="ferma" data-pid="'+l.pid+'" data-nome="'+esc(r.nome)+'" title="ferma questo lancio (chiede conferma)">ferma</button>').join('<br>'):'fermo';
+  const stato=a?a.lanci.map(l=>'<b>al lavoro</b> da '+dur(l.da)+' · '+esc(l.cosa||'al lavoro')+' · '+esc(l.modello||'n.d.')+' · livello '+esc(l.livello||'n.d.')+' <button class="ferma" data-pid="'+l.pid+'" data-nome="'+esc(r.nome)+'" title="ferma questo lancio (chiede conferma)">ferma</button>').join('<br>'):'fermo';
   const pc=Math.min(100,Math.round(100*r.consumo/(r.massimo||1)));
   const barra='<span title="rispetto al giorno più pesante degli ultimi 14" style="display:inline-block;width:120px;height:8px;border:1px solid rgba(128,128,128,.6);vertical-align:middle;margin-right:6px"><span style="display:block;height:100%;width:'+pc+'%;background:currentColor;opacity:.55"></span></span>';
   h+='<tr><td '+td+'>'+esc(r.nome)+' <span class="nota">'+esc(r.modello)+'</span></td><td '+td+'>'+stato+'</td><td '+td+' align="right" title="fasi dei giri saggi chiuse oggi + altre sessioni di oggi">'+r.fatte+(r.altre?' <span class="nota">+ '+r.altre+' altre</span>':'')+'</td><td '+td+'>'+barra+num(r.consumo)+' '+esc(r.unita)+'</td><td '+td+'>'+ora(r.ultimo)+'</td></tr>';});

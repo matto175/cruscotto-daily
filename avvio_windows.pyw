@@ -4,7 +4,7 @@ import os, subprocess, sys, time
 QUI = os.path.dirname(os.path.abspath(__file__))
 FERMA = os.path.join(QUI, "ferma.txt")
 REGISTRO = os.path.join(QUI, "server.err.log")
-AGGIORNABILI = {"cruscotto.py", "server.py", "piattaforma.py", "cache_ia.py", "consumi_cr.py", "radiografia.py", "saggi.py", "agenti.py", "standard.py", "elenco.py", "riordino.py", "strumenti.py", "bottoni.py",
+AGGIORNABILI = {"cruscotto.py", "server.py", "piattaforma.py", "cache_ia.py", "consumi_cr.py", "radiografia.py", "saggi.py", "agenti.py", "standard.py", "elenco.py", "riordino.py", "strumenti.py", "lab_registro.py", "lab_agenda.py", "bottoni.py",
                 "avvio_windows.pyw", os.path.join("icona", "icona.ico"), "porta.txt", "avvio.reg"}
 
 
